@@ -25,6 +25,7 @@ async function boot() {
   S.cfg = Object.assign({}, Cal.DEFAULTS, await DB.setting('cfg', {}));
   S.ui = Object.assign({ tema: 'auto', letra: 100, voz: 1, vozNombre: '' }, await DB.setting('ui', {}));
   applyUI();
+  await Sync.boot();
   window.addEventListener('hashchange', route);
   document.addEventListener('click', onClick);
   document.addEventListener('visibilitychange', () => { if (document.hidden) Timer.flush(); });
@@ -200,6 +201,8 @@ async function vInicio() {
   <header class="hero">
     <p class="kicker">${U.esc(U.fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${Cal.label(plan.t)}</p>
     <h1>Hoy: ${plan.min} minutos</h1>
+    <button id="instalar" class="btn primary big" data-act="instalar" ${S.installEvt ? '' : 'hidden'}>Instalar la app en el móvil</button>
+    ${!Object.keys(S.packs).length ? '<p class="card warn">El temario aún no está desbloqueado. Abre el enlace personal que te pasó Claude.</p>' : ''}
     ${pos ? `<a class="btn primary big" href="#tema/${pos.asig}/${pos.tema}/${pos.ap}">Continuar: ${U.esc(asigName(pos.asig))}, tema ${pos.tema}</a>` : ''}
   </header>
   <section class="card"><h2>Tareas del día</h2><ol class="tasks">${plan.tasks.map(t => `<li>${t.act ? `<a href="${t.act}">` : ''}<span class="min">${t.min ? t.min + ' min' : ''}</span>${U.esc(t.txt)}${t.act ? '</a>' : ''}</li>`).join('')}</ol>
@@ -287,9 +290,9 @@ async function vCopias() {
   const persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : false;
   if (tok !== S.rt) return; view().innerHTML = `<h1>Copias y paquetes</h1>
   <section class="card"><h2>Paquetes de asignatura</h2>
-   <p>El temario no viaja en la web: va en un archivo que importas aquí una vez y queda guardado dentro del móvil.</p>
+   <p>El temario se descarga cifrado y se desbloquea con el enlace personal que te pasó Claude. Queda guardado dentro del móvil y se actualiza solo cuando haya asignaturas nuevas.</p>
    <ul class="plain">${ASIGS.map(a => `<li>${S.packs[a.id] ? '✓' : '·'} ${U.esc(a.nombre)} ${S.packs[a.id] ? `<small class="muted">(importado ${U.esc(U.fmtDay(S.packs[a.id].importado.slice(0, 10)))})</small>` : ''}</li>`).join('')}</ul>
-   <label class="btn primary file">Importar paquete (.json)<input type="file" accept=".json,application/json" id="inPack" hidden></label></section>
+   <label class="btn file">Importar paquete desde archivo (.json)<input type="file" accept=".json,application/json" id="inPack" hidden></label></section>
   <section class="card"><h2>Copia de seguridad de tu progreso</h2>
    <label class="check"><input type="checkbox" id="cpPacks"> Incluir también el temario (archivo más grande)</label>
    <label class="field">Contraseña para cifrarla (opcional)<input type="password" id="cpPass" autocomplete="new-password"></label>
@@ -301,15 +304,49 @@ async function vCopias() {
   $('#inPack').onchange = ev => importPackFile(ev.target.files[0]);
   $('#inCopy').onchange = ev => restoreFile(ev.target.files[0]);
 }
+async function installPack(p, version) {
+  if (p.formato !== 'derecho-uned-paquete' || !p.asig || !Array.isArray(p.temas)) throw new Error('Este archivo no es un paquete de asignatura.');
+  p.importado = new Date().toISOString(); if (version) p.versionPaquete = version;
+  if (p.perfil && !(await DB.get('settings', 'cfg'))) { S.cfg = Object.assign({}, Cal.DEFAULTS, p.perfil); await DB.setSetting('cfg', S.cfg); }
+  delete p.perfil;
+  await DB.put('packs', p); S.packs[p.asig] = p; buildCatalog(p);
+}
+/* Paquetes cifrados publicados junto a la app. La clave llega una vez en el enlace (#k=...),
+   nunca viaja al servidor (el fragmento # no se envía) y se guarda solo en este móvil. */
+const Sync = {
+  b64u(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); },
+  async decrypt(buf, kb) {
+    const key = await crypto.subtle.importKey('raw', Sync.b64u(kb), 'AES-GCM', false, ['decrypt']);
+    const u = new Uint8Array(buf); const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, key, u.slice(12));
+    const txt = await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    return JSON.parse(txt);
+  },
+  async run(kb, force) {
+    const idx = await (await fetch('packs/index.json', { cache: 'no-store' })).json(); let n = 0;
+    for (const e of idx.paquetes) {
+      const cur = S.packs[e.asig]; if (!force && cur && cur.versionPaquete === e.version) continue;
+      const buf = await (await fetch(e.archivo + '?v=' + e.version, { cache: 'no-store' })).arrayBuffer();
+      await installPack(await Sync.decrypt(buf, kb), e.version); n++;
+    }
+    return n;
+  },
+  async boot() {
+    const m = location.hash.match(/^#k=([A-Za-z0-9_-]{20,})/);
+    if (m) {
+      history.replaceState(null, '', location.pathname + '#inicio');
+      try { const n = await Sync.run(m[1], true); await DB.setSetting('clave', m[1]); setTimeout(() => toast(n ? `Temario desbloqueado: ${Object.values(S.packs).map(p => p.nombre).join(', ')}` : 'Temario ya al día'), 300); }
+      catch (e) { setTimeout(() => dialog(`<h2>No se ha podido desbloquear el temario</h2><p>${U.esc(e.message)}. Comprueba que tienes conexión y que el enlace está completo.</p>`, [{ t: 'Cerrar' }]), 300); }
+      return;
+    }
+    const kb = await DB.setting('clave', null);
+    if (kb && navigator.onLine) Sync.run(kb, false).then(n => { if (n) { toast('Temario actualizado'); route(); } }).catch(() => {});
+  }
+};
 async function importPackFile(f) {
   if (!f) return;
   try {
-    const p = JSON.parse(await f.text());
-    if (p.formato !== 'derecho-uned-paquete' || !p.asig || !Array.isArray(p.temas)) throw new Error('Este archivo no es un paquete de asignatura.');
-    p.importado = new Date().toISOString();
-    if (p.perfil && !(await DB.get('settings', 'cfg'))) { S.cfg = Object.assign({}, Cal.DEFAULTS, p.perfil); await DB.setSetting('cfg', S.cfg); }
-    delete p.perfil;
-    await DB.put('packs', p); S.packs[p.asig] = p; buildCatalog(p);
+    await installPack(JSON.parse(await f.text()));
+    const p = Object.values(S.packs).sort((a, b) => a.importado < b.importado ? 1 : -1)[0];
     toast(`${p.nombre}: ${p.temas.length} temas importados`); location.hash = '#asig/' + p.asig; route();
   } catch (e) { dialog(`<h2>No se ha podido importar</h2><p>${U.esc(e.message)}</p>`, [{ t: 'Cerrar' }]); }
 }
@@ -380,5 +417,9 @@ async function vVideoteca(asig, tema) {
     : `<div class="card"><p>Todavía no hay grabaciones registradas${tema ? ' para este tema' : ''}.</p><p class="muted">La búsqueda en INTECCA es la etapa 7. Te pediré permiso antes de entrar con tu sesión en Chrome; no se guardarán contraseñas ni cookies, y solo se registrarán enlaces, sin descargar vídeos.</p></div>`}`;
 }
 
-const APPVER = '0.1.0';
+const APPVER = '0.1.1';
+/* Botón propio de instalación (Chrome para Android lo permite). */
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; const b = document.getElementById('instalar'); if (b) b.hidden = false; });
+window.addEventListener('appinstalled', () => { S.installEvt = null; toast('App instalada: ya está en tu pantalla de inicio'); const b = document.getElementById('instalar'); if (b) b.hidden = true; });
+Acts.instalar = async () => { if (!S.installEvt) { dialog('<h2>Instalar</h2><p>Pulsa los tres puntos ⋮ de Chrome, arriba a la derecha, y luego <b>Añadir a la pantalla de inicio</b> y <b>Instalar</b>.</p>', [{ t: 'Entendido' }]); return; } S.installEvt.prompt(); await S.installEvt.userChoice; S.installEvt = null; };
 document.addEventListener('DOMContentLoaded', boot);
