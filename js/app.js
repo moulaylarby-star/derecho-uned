@@ -155,6 +155,8 @@ function planFor(day) {
 
 /* ---------- Router ---------- */
 function route() {
+  const km = location.hash.match(/^#k=([A-Za-z0-9_-]{20,})/);
+  if (km) { history.replaceState(null, '', location.pathname + '#inicio'); Sync.unlock(km[1]).then(route); return; }
   S.rt = (S.rt || 0) + 1; Timer.stop(); if (window.TTS) TTS.stop();
   const h = (location.hash || '#inicio').slice(1).split('/');
   $$('nav.bar a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + h[0] || (h[0] === 'tema' && a.getAttribute('href') === '#asignaturas')));
@@ -202,7 +204,7 @@ async function vInicio() {
     <p class="kicker">${U.esc(U.fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${Cal.label(plan.t)}</p>
     <h1>Hoy: ${plan.min} minutos</h1>
     <button id="instalar" class="btn primary big" data-act="instalar" ${S.installEvt ? '' : 'hidden'}>Instalar la app en el móvil</button>
-    ${!Object.keys(S.packs).length ? '<p class="card warn">El temario aún no está desbloqueado. Abre el enlace personal que te pasó Claude.</p>' : ''}
+    ${!Object.keys(S.packs).length ? `<section class="card"><h2>Desbloquea el temario</h2><p>Pega aquí la clave (o el enlace entero) que te pasó Claude y pulsa <b>Desbloquear</b>.</p><input id="clave" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pega aquí la clave"><button class="btn primary big" data-act="desbloquear">Desbloquear</button></section>` : ''}
     ${pos ? `<a class="btn primary big" href="#tema/${pos.asig}/${pos.tema}/${pos.ap}">Continuar: ${U.esc(asigName(pos.asig))}, tema ${pos.tema}</a>` : ''}
   </header>
   <section class="card"><h2>Tareas del día</h2><ol class="tasks">${plan.tasks.map(t => `<li>${t.act ? `<a href="${t.act}">` : ''}<span class="min">${t.min ? t.min + ' min' : ''}</span>${U.esc(t.txt)}${t.act ? '</a>' : ''}</li>`).join('')}</ol>
@@ -292,6 +294,7 @@ async function vCopias() {
   <section class="card"><h2>Paquetes de asignatura</h2>
    <p>El temario se descarga cifrado y se desbloquea con el enlace personal que te pasó Claude. Queda guardado dentro del móvil y se actualiza solo cuando haya asignaturas nuevas.</p>
    <ul class="plain">${ASIGS.map(a => `<li>${S.packs[a.id] ? '✓' : '·'} ${U.esc(a.nombre)} ${S.packs[a.id] ? `<small class="muted">(importado ${U.esc(U.fmtDay(S.packs[a.id].importado.slice(0, 10)))})</small>` : ''}</li>`).join('')}</ul>
+   ${Object.keys(S.packs).length ? '' : '<input id="clave" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pega aquí la clave"><button class="btn primary" data-act="desbloquear">Desbloquear temario</button>'}
    <label class="btn file">Importar paquete desde archivo (.json)<input type="file" accept=".json,application/json" id="inPack" hidden></label></section>
   <section class="card"><h2>Copia de seguridad de tu progreso</h2>
    <label class="check"><input type="checkbox" id="cpPacks"> Incluir también el temario (archivo más grande)</label>
@@ -330,14 +333,15 @@ const Sync = {
     }
     return n;
   },
+  /* Acepta el enlace entero o solo la clave. */
+  parse(txt) { const m = String(txt || '').trim().match(/(?:#k=)?([A-Za-z0-9_-]{40,})\s*$/); return m ? m[1] : null; },
+  async unlock(kb) {
+    try { const n = await Sync.run(kb, true); await DB.setSetting('clave', kb); toast(n ? `Temario desbloqueado: ${Object.values(S.packs).map(p => p.nombre).join(', ')}` : 'Temario ya al día'); return true; }
+    catch (e) { dialog(`<h2>No se ha podido desbloquear el temario</h2><p>${U.esc(e.message)}. Comprueba que tienes conexión y que la clave está completa.</p>`, [{ t: 'Cerrar' }]); return false; }
+  },
   async boot() {
     const m = location.hash.match(/^#k=([A-Za-z0-9_-]{20,})/);
-    if (m) {
-      history.replaceState(null, '', location.pathname + '#inicio');
-      try { const n = await Sync.run(m[1], true); await DB.setSetting('clave', m[1]); setTimeout(() => toast(n ? `Temario desbloqueado: ${Object.values(S.packs).map(p => p.nombre).join(', ')}` : 'Temario ya al día'), 300); }
-      catch (e) { setTimeout(() => dialog(`<h2>No se ha podido desbloquear el temario</h2><p>${U.esc(e.message)}. Comprueba que tienes conexión y que el enlace está completo.</p>`, [{ t: 'Cerrar' }]), 300); }
-      return;
-    }
+    if (m) { history.replaceState(null, '', location.pathname + '#inicio'); await Sync.unlock(m[1]); return; }
     const kb = await DB.setting('clave', null);
     if (kb && navigator.onLine) Sync.run(kb, false).then(n => { if (n) { toast('Temario actualizado'); route(); } }).catch(() => {});
   }
@@ -350,6 +354,10 @@ async function importPackFile(f) {
     toast(`${p.nombre}: ${p.temas.length} temas importados`); location.hash = '#asig/' + p.asig; route();
   } catch (e) { dialog(`<h2>No se ha podido importar</h2><p>${U.esc(e.message)}</p>`, [{ t: 'Cerrar' }]); }
 }
+Acts.desbloquear = async () => {
+  const kb = Sync.parse(($('#clave') || {}).value); if (!kb) { toast('La clave no está completa'); return; }
+  if (await Sync.unlock(kb)) route();
+};
 Acts.exportar = async () => {
   let data = await DB.exportAll($('#cpPacks').checked);
   const pass = $('#cpPass').value; if (pass) data = await Crypt.encrypt(data, pass);
@@ -417,7 +425,7 @@ async function vVideoteca(asig, tema) {
     : `<div class="card"><p>Todavía no hay grabaciones registradas${tema ? ' para este tema' : ''}.</p><p class="muted">La búsqueda en INTECCA es la etapa 7. Te pediré permiso antes de entrar con tu sesión en Chrome; no se guardarán contraseñas ni cookies, y solo se registrarán enlaces, sin descargar vídeos.</p></div>`}`;
 }
 
-const APPVER = '0.1.2';
+const APPVER = '0.1.3';
 /* Botón propio de instalación (Chrome para Android lo permite). */
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; const b = document.getElementById('instalar'); if (b) b.hidden = false; });
 window.addEventListener('appinstalled', () => { S.installEvt = null; toast('App instalada: ya está en tu pantalla de inicio'); const b = document.getElementById('instalar'); if (b) b.hidden = true; });
