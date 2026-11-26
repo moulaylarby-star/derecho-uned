@@ -231,8 +231,9 @@ async function vInicio() {
 }
 
 /* ---------- Asignaturas ---------- */
+const unlockBox = () => Object.keys(S.packs).length ? '' : `<section class="card"><h2>Desbloquea el temario</h2><p>Pega aquí la clave que te pasó Claude y pulsa <b>Desbloquear</b>.</p><input id="clave" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pega aquí la clave"><button class="btn primary big" data-act="desbloquear">Desbloquear</button></section>`;
 function vAsignaturas() {
-  view().innerHTML = `<h1>Asignaturas</h1>${ASIGS.map(a => { const p = S.packs[a.id]; const ex = examOf(a.id);
+  view().innerHTML = `${unlockBox()}<h1>Asignaturas</h1>${ASIGS.map(a => { const p = S.packs[a.id]; const ex = examOf(a.id);
     return `<a class="card link" href="#asig/${a.id}"><h2>${U.esc(a.nombre)}</h2><p class="muted">${p ? `${p.temas.length} temas · ${U.esc(p.fuente.estado)}` : 'Contenido pendiente de importar'}${ex ? ` · examen ${U.fmtDay(ex.d)} ${ex.h}` : ''}</p></a>`; }).join('')}`;
 }
 async function vAsig(id) {
@@ -425,7 +426,7 @@ async function vVideoteca(asig, tema) {
     : `<div class="card"><p>Todavía no hay grabaciones registradas${tema ? ' para este tema' : ''}.</p><p class="muted">La búsqueda en INTECCA es la etapa 7. Te pediré permiso antes de entrar con tu sesión en Chrome; no se guardarán contraseñas ni cookies, y solo se registrarán enlaces, sin descargar vídeos.</p></div>`}`;
 }
 
-const APPVER = '0.1.4';
+const APPVER = '0.1.5';
 /* Botón propio de instalación (Chrome para Android lo permite). */
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; const b = document.getElementById('instalar'); if (b) b.hidden = false; });
 window.addEventListener('appinstalled', () => { S.installEvt = null; toast('App instalada: ya está en tu pantalla de inicio'); const b = document.getElementById('instalar'); if (b) b.hidden = true; });
