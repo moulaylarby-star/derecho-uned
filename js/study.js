@@ -1,9 +1,19 @@
 /* Temario desarrollado: lectura del tema por pestañas, marcas de estudio y lectura en voz alta. */
 'use strict';
 
+/* HTML de los programas: se limpia y solo se dejan etiquetas de texto, sin atributos peligrosos. */
+const SAFE_TAGS = new Set(['P','B','STRONG','I','EM','U','S','DEL','SUP','SUB','SMALL','BR','UL','OL','LI','TABLE','THEAD','TBODY','TR','TD','TH','CAPTION','H3','H4','H5','BLOCKQUOTE','SPAN','DIV','ASIDE','CITE','DL','DT','DD','HR','FIGURE','FIGCAPTION','MARK']);
+function safeHtml(html) {
+  const doc = new DOMParser().parseFromString('<div>' + String(html || '') + '</div>', 'text/html');
+  const walk = el => { for (const c of [...el.children]) { if (!SAFE_TAGS.has(c.tagName)) { c.replaceWith(...c.childNodes); continue; } for (const a of [...c.attributes]) if (!['class', 'colspan', 'rowspan'].includes(a.name)) c.removeAttribute(a.name); walk(c); } };
+  const root = doc.body.firstChild; walk(root); return root.innerHTML;
+}
+const htmlText = h => { const d = new DOMParser().parseFromString('<div>' + String(h || '') + '</div>', 'text/html'); return d.body.textContent.replace(/\s+/g, ' ').trim(); };
 function renderBlock(b) {
   const md = U.md;
   switch (b.t) {
+    case 'html': return `<div class="rich">${safeHtml(b.x)}</div>`;
+    case 'art': return `<div class="def art"><p class="term">${md(b.num)}</p><p>${md(b.x)}</p></div>`;
     case 'p': return `<p>${md(b.x)}</p>`;
     case 'llano': return `<aside class="llano"><b>En palabras sencillas</b><p>${md(b.x)}</p></aside>`;
     case 'h': return `<h${Math.min(5, (b.n || 3) + 1)} class="sub">${md(b.x)}</h${Math.min(5, (b.n || 3) + 1)}>`;
@@ -29,27 +39,29 @@ function blockText(b) {
     case 'pasos': return b.items.map(i => P(i.titulo) + '. ' + P(i.x)).join(' ');
     case 'ojo': return 'No confundir. ' + P(b.x);
     case 'nota': return '';
+    case 'html': return htmlText(b.x);
+    case 'art': return `${P(b.num)}. ${P(b.x)}`;
     default: return P(b.x);
   }
 }
 
-const TEMA_TABS = [['explicacion', 'Explicación'], ['esquema', 'Esquema'], ['terminos', 'Términos'], ['latin', 'Latín'], ['autoeval', 'Comprobación'], ['test', 'Test'], ['fuentes', 'Fuentes']];
+const TEMA_TABS = [['explicacion', 'Explicación'], ['esquema', 'Esquema'], ['terminos', 'Términos'], ['latin', 'Latín'], ['autoeval', 'Comprobación'], ['practica', 'Práctica'], ['test', 'Test'], ['fuentes', 'Fuentes']];
 async function vTema(asig, n, apId, tab) {
   const p = S.packs[asig]; if (!p) { location.hash = '#asig/' + asig; return; }
   const t = p.temas.find(x => x.n === n); if (!t) { location.hash = '#asig/' + asig; return; }
   tab = TEMA_TABS.some(x => x[0] === apId) ? apId : (tab || 'explicacion');
   const prev = p.temas.find(x => x.n === n - 1), next = p.temas.find(x => x.n === n + 1);
   view().innerHTML = `<a class="back" href="#asig/${asig}">‹ ${U.esc(p.nombre)}</a>
-   <header class="temahead"><p class="kicker">Tema ${t.n} · Unidad ${t.unidad} · ${U.esc(t.paginas)}</p><h1>${U.esc(t.titulo)}</h1><p class="muted small">${U.esc(t.autor || '')}</p>
+   <header class="temahead"><p class="kicker">Tema ${t.n} · ${typeof t.unidad === 'number' ? 'Unidad ' + t.unidad : U.esc(t.unidad || '')} · ${U.esc(t.paginas)}</p><h1>${U.esc(t.titulo)}</h1><p class="muted small">${U.esc(t.autor || '')}</p>
    <div class="row wrap"><button class="btn sm" data-act="leerTema" data-asig="${asig}" data-n="${n}">Escuchar desde aquí</button><a class="btn sm" href="#videoteca/${asig}/${n}">Tutorías sobre este tema</a></div></header>
    <nav class="tabs scroll">${TEMA_TABS.map(([k, l]) => `<a href="#tema/${asig}/${n}/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>
    <div id="tabc"></div>
    <nav class="pager">${prev ? `<a href="#tema/${asig}/${prev.n}">‹ Tema ${prev.n}</a>` : '<span></span>'}${next ? `<a href="#tema/${asig}/${next.n}">Tema ${next.n} ›</a>` : '<span></span>'}</nav>`;
   const c = $('#tabc');
   if (tab === 'explicacion') {
-    c.innerHTML = `<section class="card intro"><h2>Objetivos</h2><p>${U.md(t.objetivos)}</p><details><summary>Resumen del tema</summary><p>${U.md(t.resumen)}</p></details></section>
+    c.innerHTML = `${t.objetivos || t.resumen || t.excluido ? `<section class="card intro">${t.objetivos ? `<h2>Objetivos</h2><p>${U.md(t.objetivos)}</p>` : ''}${t.resumen ? `<details><summary>Resumen del tema</summary><p>${U.md(t.resumen)}</p></details>` : ''}${t.excluido ? `<aside class="ojo"><b>Lo que no entra en examen</b><p>${U.md(t.excluido)}</p></aside>` : ''}</section>` : ''}
     ${t.apartados.map((ap, i) => { const pr = S.progress.get(apKey(asig, n, ap.id)) || {};
-      return `<section class="apartado" id="ap-${U.esc(ap.id)}" data-ap="${U.esc(ap.id)}"><h2 class="${ap.nivel > 1 ? 'n' + ap.nivel : ''}">${U.esc(ap.id)}. ${U.md(ap.titulo)}</h2>${ap.ref ? `<p class="src">${U.esc(ap.ref)}</p>` : ''}
+      return `<section class="apartado ${ap.examen === 'no' ? 'fuera' : ''}" id="ap-${U.esc(ap.id)}" data-ap="${U.esc(ap.id)}"><h2 class="${ap.nivel > 1 ? 'n' + ap.nivel : ''}">${U.esc(ap.id)}. ${U.md(ap.titulo)}</h2>${ap.examen === 'no' ? '<p><span class="tag debil">No entra en examen</span></p>' : ''}${ap.ref ? `<p class="src">${U.esc(ap.ref)}</p>` : ''}
        <div class="texto">${ap.bloques.map((b, bi) => `<div data-b="${i}.${bi}">${renderBlock(b)}</div>`).join('')}</div>
        <div class="marca"><button class="btn sm ${pr.estudiado ? 'ok' : ''}" data-act="marcaAp" data-asig="${asig}" data-n="${n}" data-ap="${U.esc(ap.id)}">${pr.estudiado ? '✓ Estudiado' : 'Marcar como estudiado'}</button>
        <span class="seg">¿Lo has entendido? <button class="chip ${pr.comprendido === 'si' ? 'on' : ''}" data-act="comprAp" data-v="si" data-asig="${asig}" data-n="${n}" data-ap="${U.esc(ap.id)}">Sí</button><button class="chip ${pr.comprendido === 'dudas' ? 'on' : ''}" data-act="comprAp" data-v="dudas" data-asig="${asig}" data-n="${n}" data-ap="${U.esc(ap.id)}">Tengo dudas</button></span></div></section>`; }).join('')}`;
@@ -59,22 +71,25 @@ async function vTema(asig, n, apId, tab) {
     const obs = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { const ap = e.target.dataset.ap; saveProgress({ id: 'pos', asig, tema: n, ap }); } }, { rootMargin: '-40% 0px -55% 0px' });
     $$('.apartado', c).forEach(s => obs.observe(s));
   } else if (tab === 'esquema') {
-    c.innerHTML = `<section class="card"><h2>Esquema</h2><p class="muted small">Complemento: no sustituye a la explicación.</p><ol class="esq">${t.esquema.map(e => `<li>${U.md(e.x)}${e.sub ? `<ul>${e.sub.map(s => `<li>${U.md(s)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ol></section>
+    c.innerHTML = `<section class="card"><h2>Esquema</h2><p class="muted small">Complemento: no sustituye a la explicación.</p>${typeof t.esquema === 'string' ? `<div class="rich esq">${safeHtml(t.esquema)}</div>` : `<ol class="esq">${(t.esquema || []).map(e => `<li>${U.md(e.x)}${e.sub && e.sub.length ? `<ul>${e.sub.map(s => `<li>${U.md(s)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ol>`}</section>
      ${t.apartados.flatMap(a => a.bloques.filter(b => b.t === 'sintesis')).map(renderBlock).join('')}`;
   } else if (tab === 'terminos') {
     const defs = t.apartados.flatMap(a => a.bloques.filter(b => b.t === 'def').map(b => ({ b, a })));
-    const ojos = t.apartados.flatMap(a => a.bloques.filter(b => b.t === 'ojo').map(b => ({ b, a })));
+    const ojos = t.apartados.flatMap(a => a.bloques.filter(b => b.t === 'ojo' || (b.t === 'html' && b.x.includes('class="ojo"'))).map(b => ({ b, a })));
     const glo = (p.glosario || []).filter(g => g.tema === n);
-    c.innerHTML = `<section class="card"><h2>Terminología del tema (${defs.length})</h2><div class="row"><a class="btn sm" href="#terminologia/${asig}/${n}">Entrenar estos términos</a></div>
+    c.innerHTML = `<section class="card"><h2>Terminología del tema (${defs.length + glo.length})</h2><div class="row"><a class="btn sm" href="#terminologia/${asig}/${n}">Entrenar estos términos</a></div>
      ${defs.map(({ b, a }) => { const u = S.cat[asig].find(x => x.kind === 'def' && x.tema === n && x.ap === a.id && x.term === b.term); const st = u ? SRS.status(S.items.get(u.id)) : 'nuevo'; return `<div class="def"><p class="term">${U.md(b.term)} <span class="tag ${st}">${st}</span></p><p>${U.md(b.manual)}</p><p class="src">Apartado ${U.esc(a.id)}</p></div>`; }).join('')}
-     ${glo.length ? `<h3>Glosario</h3><dl class="glo">${glo.map(g => `<dt>${U.esc(g.t)}</dt><dd>${U.md(g.d)}</dd>`).join('')}</dl>` : ''}</section>
+     ${glo.length ? `<h3>${glo[0].articulo ? 'Artículos del tema' : 'Glosario'}</h3><dl class="glo">${glo.map(g => `<dt>${U.md(g.t)}</dt><dd>${U.md(g.d)}</dd>`).join('')}</dl>` : ''}</section>
      <section class="card"><h2>Conceptos que se confunden y errores frecuentes (${ojos.length})</h2>${ojos.map(({ b, a }) => `${renderBlock(b)}<p class="src">Apartado ${U.esc(a.id)}</p>`).join('')}</section>`;
   } else if (tab === 'latin') {
     const L = (p.latin || []).filter(l => l.temas.includes(n));
     c.innerHTML = `<section class="card"><h2>Latín y otras locuciones del tema</h2>${L.length ? L.map(latCard).join('') : '<p class="muted">Este tema no contiene locuciones latinas en tus materiales.</p>'}<p class="muted small">Locuciones presentes en el temario; la traducción y la explicación son elaboradas por Claude.</p></section>`;
   } else if (tab === 'autoeval') {
-    c.innerHTML = `<section class="card"><h2>Comprobación del aprendizaje</h2><p class="muted small">Preguntas de autoevaluación del curso, elaboradas sobre el manual. Escribe tu respuesta antes de mirar la orientación.</p>
+    c.innerHTML = `<section class="card"><h2>Comprobación del aprendizaje</h2><p class="muted small">${t.autoeval.length ? 'Preguntas de repaso elaboradas sobre el manual. Escribe tu respuesta antes de mirar la orientación.' : 'Este tema no tiene preguntas de comprobación.'}</p>
     ${t.autoeval.map((q, i) => `<details class="ae"><summary>${i + 1}. ${U.md(q.q)}</summary><a class="btn sm" href="#respuestas/${asig}/ae:${n}:${i}">Responder y corregir</a><p class="src">${U.esc(q.ref || '')}</p><details><summary>Ver orientación</summary><p>${U.md(q.orientacion)}</p></details></details>`).join('')}</section>`;
+  } else if (tab === 'practica') {
+    const cs = (p.casos || []).filter(x => x.tema === n);
+    c.innerHTML = `<section class="card"><h2>${cs.some(x => x.tipo === 'comentario') ? 'Comentarios de texto' : 'Casos y supuestos prácticos'} (${cs.length})</h2>${cs.length ? cs.map((x, i) => `<a class="card link" href="#caso/${asig}/${(p.casos).indexOf(x)}"><h3>${U.esc(x.titulo)}</h3><p class="muted small">${U.esc(x.origen)}${(S.progress.get('caso:' + asig + ':' + (p.casos).indexOf(x)) || {}).hecho ? ' · ✓ trabajado' : ''}</p></a>`).join('') : '<p class="muted">No hay casos ni textos para este tema en tus materiales.</p>'}</section>`;
   } else if (tab === 'test') {
     TestTema.start(c, asig, n);
   } else if (tab === 'fuentes') {
@@ -85,8 +100,32 @@ async function vTema(asig, n, apId, tab) {
   }
 }
 function latCard(l) {
-  return `<div class="lat"><p class="loc">${U.esc(l.loc)}${l.otra ? ` <span class="tag">${U.esc(l.otra)}</span>` : ''}</p><p><b>Traducción:</b> ${U.esc(l.tr)}</p><p>${U.esc(l.sig)}</p>${l.dif ? `<p class="muted"><b>Diferencias:</b> ${U.esc(l.dif)}</p>` : ''}<p class="src">${U.esc(l.inst)} · temas ${l.temas.join(', ')}${l.donde ? ` · aparece en «${U.esc(U.plain(l.donde.apartado))}»` : ''}</p></div>`;
+  return `<div class="lat"><p class="loc">${U.esc(l.loc)}${l.otra ? ` <span class="tag">${U.esc(l.otra)}</span>` : ''}</p>${l.tr ? `<p><b>Traducción:</b> ${U.esc(l.tr)}</p>` : ''}<p>${U.md(l.sig)}</p>${l.dif ? `<p class="muted"><b>Diferencias:</b> ${U.esc(l.dif)}</p>` : ''}<p class="src">${[l.inst, l.temas && l.temas.length ? 'tema ' + l.temas.join(', ') : '', l.donde ? `aparece en «${U.esc(U.plain(l.donde.apartado))}»` : ''].filter(Boolean).map(U.esc).join(' · ')}</p></div>`;
 }
+/* ---------- Caso práctico o comentario de texto ---------- */
+function vCaso(asig, i) {
+  const p = S.packs[asig]; const x = p && p.casos[+i]; if (!x) { location.hash = '#asig/' + asig; return; }
+  view().innerHTML = `<a class="back" href="#tema/${asig}/${x.tema}/practica">‹ Tema ${x.tema}</a><section class="card"><p class="kicker">${x.tipo === 'comentario' ? 'Comentario de texto' : 'Caso práctico'} · tema ${x.tema}</p><h1>${U.esc(x.titulo)}</h1>${x.fuente ? `<p class="src">${safeHtml(x.fuente)}</p>` : ''}
+   <blockquote><p>${U.md(x.caso)}</p></blockquote>${x.pregunta ? `<p><b>${U.md(x.pregunta).replace(/\n/g, '<br>')}</b></p>` : ''}
+   ${x.pistas ? `<details><summary>Pistas (antes de escribir)</summary><ul>${x.pistas.map(h => `<li>${safeHtml(h)}</li>`).join('')}</ul></details>` : ''}
+   ${x.tipo === 'comentario' && p.metodo && p.metodo.pasos ? `<details><summary>Método oficial de comentario</summary><div class="rich">${safeHtml(typeof p.metodo.pasos === 'string' ? p.metodo.pasos : (p.metodo.pasos || []).map(s => `<p><b>${s.t || s.titulo || ''}</b> ${s.x || s.html || s.d || ''}</p>`).join(''))}</div></details>` : ''}
+   <textarea id="red" rows="12" placeholder="Escribe tu respuesta como en el examen"></textarea><p class="muted small" id="redw">0 palabras</p>
+   <div class="row wrap"><button class="btn primary" data-act="casoVer" data-asig="${asig}" data-i="${i}">${x.solucion || x.solucionHtml ? 'Ver la solución y comparar' : 'Terminar'}</button><button class="btn" data-act="casoClaude" data-asig="${asig}" data-i="${i}">Copiar para corregir con Claude</button></div><div id="redfb"></div></section>`;
+  $('#red').oninput = e => $('#redw').textContent = U.words(e.target.value) + ' palabras';
+  Timer.begin(asig, 'practica');
+}
+Acts.casoVer = async b => {
+  const p = S.packs[b.dataset.asig]; const x = p.casos[+b.dataset.i];
+  await saveProgress({ id: 'caso:' + p.asig + ':' + b.dataset.i, hecho: true, fecha: U.today() });
+  await log({ t: 'caso', asig: p.asig, tema: x.tema, i: +b.dataset.i, palabras: U.words($('#red').value) });
+  $('#redfb').innerHTML = `<div class="feedback">${x.solucionHtml ? `<div class="model rich">${safeHtml(x.solucionHtml)}</div>` : x.solucion ? `<div class="model"><b>Solución</b><p>${U.md(x.solucion).replace(/\n/g, '<br>')}</p></div>` : '<p class="muted">Tus materiales no traen la solución de este caso. Usa «Copiar para corregir con Claude».</p>'}
+   ${x.practicas ? `<h3>Para seguir practicando</h3><ul>${x.practicas.map(q => `<li>${safeHtml(q)}</li>`).join('')}</ul>` : ''}</div>`;
+};
+Acts.casoClaude = b => {
+  const p = S.packs[b.dataset.asig]; const x = p.casos[+b.dataset.i];
+  const txt = `Corrige mi ${x.tipo === 'comentario' ? 'comentario de texto' : 'resolución del caso práctico'} de ${p.nombre} (UNED). Señala errores conceptuales y terminológicos, omisiones y estructura, y muéstrame una respuesta modelo. No es una calificación oficial.\n\n${x.fuente ? 'Fuente: ' + htmlText(x.fuente) + '\n' : ''}Texto o hechos: ${U.plain(x.caso)}\n${x.pregunta ? 'Pregunta: ' + U.plain(x.pregunta) + '\n' : ''}\nMi respuesta:\n${$('#red').value}`;
+  navigator.clipboard.writeText(txt).then(() => toast('Copiado. Pégalo en un chat con Claude.'), () => toast('No se ha podido copiar'));
+};
 Acts.marcaAp = async b => {
   const id = apKey(b.dataset.asig, +b.dataset.n, b.dataset.ap); const pr = S.progress.get(id) || { id };
   pr.estudiado = !pr.estudiado; pr.fecha = U.today(); await saveProgress(pr);

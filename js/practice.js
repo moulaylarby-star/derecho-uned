@@ -23,8 +23,8 @@ const Card = {
     if (Card.s.opts.mode) return Card.s.opts.mode;
     const r = it ? it.reps : 0;
     if (u.kind === 'def') { const m = ['termino', 'cloze', 'definicion'][r % 3]; return m === 'cloze' && !clozeParts(u.model, u.term) ? 'definicion' : m; }
-    if (u.kind === 'glo') return ['termino', 'definicion'][r % 2];
-    if (u.kind === 'lat') return ['traduce', 'locucion', 'institucion'][r % 3];
+    if (u.kind === 'glo') return u.art ? 'definicion' : ['termino', 'definicion'][r % 2];
+    if (u.kind === 'lat') { const ms = [u.lat.tr ? 'traduce' : null, 'locucion', u.lat.inst ? 'institucion' : null].filter(Boolean); return ms[r % ms.length]; }
     return u.kind;
   },
   render() {
@@ -40,7 +40,7 @@ const Card = {
     else if (m === 'distingue') { s.opts2 = u._opts; body = `<p class="prompt-l">¿A qué término corresponde esta definición?</p><div class="prompt">${U.md(maskTerm(u.model, u.term))}</div><div class="opts">${u._opts.map((o, i) => `<button class="opt" data-act="cardOpt" data-i="${i}">${U.md(o)}</button>`).join('')}</div>`; }
     else if (m === 'corregir') body = `<p class="prompt-l">Esta afirmación es jurídicamente imprecisa o falsa. Explica por qué y escribe la versión correcta</p><div class="prompt">${U.md(u._wrong)}</div><p class="muted small">Pregunta: ${U.md(u.q.q)}</p><textarea class="ans" id="ans" rows="4"></textarea>`;
     else if (m === 'traduce') body = `<p class="prompt-l">Traduce y explica</p><div class="prompt big lat">${U.esc(u.lat.loc)}</div><input class="ans" id="ans" autocomplete="off" placeholder="Traducción">`;
-    else if (m === 'locucion') body = `<p class="prompt-l">Escribe la locución</p><div class="prompt">${U.esc(maskTerm(u.lat.sig, u.lat.loc.replace(/\s*\(.*\)/, '')))}<br><small class="muted">Traducción: «${U.esc(u.lat.tr)}»</small></div><input class="ans" id="ans" autocomplete="off" autocapitalize="off" placeholder="Locución">`;
+    else if (m === 'locucion') body = `<p class="prompt-l">Escribe la locución</p><div class="prompt">${U.md(maskTerm(u.lat.sig, u.lat.loc.replace(/\s*\(.*\)/, '')))}${u.lat.tr ? `<br><small class="muted">Traducción: «${U.esc(u.lat.tr)}»</small>` : ''}</div><input class="ans" id="ans" autocomplete="off" autocapitalize="off" placeholder="Locución">`;
     else if (m === 'institucion') { const pool = U.shuffle((S.packs[u.asig].latin || []).filter(l => l.loc !== u.lat.loc)).slice(0, 2).map(l => l.loc); u._opts = U.shuffle([u.lat.loc, ...pool]); body = `<p class="prompt-l">¿Qué locución se relaciona con esta institución?</p><div class="prompt">${U.esc(u.lat.inst)}</div><div class="opts">${u._opts.map((o, i) => `<button class="opt" data-act="cardOpt" data-i="${i}">${U.esc(o)}</button>`).join('')}</div>`; }
     else if (m === 'ae') body = `<p class="prompt-l">Responde sin consultar</p><div class="prompt">${U.md(u.q)}</div><textarea class="ans" id="ans" rows="7" placeholder="Desarrolla la respuesta"></textarea>`;
     else if (m === 'test') { const q = u.q; body = `<p class="prompt-l">Pregunta que fallaste</p><div class="prompt">${U.md(q.q)}</div><div class="opts">${q.o.map((o, i) => `<button class="opt" data-act="cardOpt" data-i="${i}">${String.fromCharCode(97 + i)}) ${U.md(o)}</button>`).join('')}</div>`; }
@@ -123,9 +123,9 @@ const TMODES = [['termino', 'Escribir el término exacto', 'Lees la definición 
 function vTermino(asig, tema) {
   asig = asig || Object.keys(S.packs)[0]; const p = S.packs[asig];
   if (!p) { view().innerHTML = '<h1>Terminología jurídica</h1><p class="muted">Importa una asignatura primero.</p>'; return; }
-  view().innerHTML = `<h1>Terminología jurídica</h1><p class="muted">${U.esc(p.nombre)}</p>
+  view().innerHTML = `<h1>Terminología jurídica</h1><div class="row wrap">${Object.values(S.packs).map(x => `<a class="chip ${x.asig === asig ? 'on' : ''}" href="#terminologia/${x.asig}">${U.esc(x.nombre)}</a>`).join('')}</div>
    <label class="field">Temas<select id="tmTema"><option value="est">Lo que ya he estudiado</option><option value="all">Todo el temario</option>${p.temas.map(t => `<option value="${t.n}" ${+tema === t.n ? 'selected' : ''}>Tema ${t.n}. ${U.esc(t.titulo)}</option>`).join('')}</select></label>
-   ${TMODES.map(([k, l, d]) => `<button class="card link" data-act="tmGo" data-m="${k}" data-asig="${asig}"><h2>${l}</h2><p class="muted">${d}</p></button>`).join('')}
+   ${TMODES.filter(([k]) => k !== 'corregir' || S.cat[asig].some(u => u.kind === 'test')).filter(([k]) => S.cat[asig].some(u => u.kind === 'def') || !['identifica', 'cloze'].includes(k)).map(([k, l, d]) => `<button class="card link" data-act="tmGo" data-m="${k}" data-asig="${asig}"><h2>${l}</h2><p class="muted">${d}</p></button>`).join('')}
    <p class="muted small">Cada acierto cuenta para la repetición espaciada. Un término no pasa a dominado hasta que lo recuerdas bien en dos días distintos.</p>`;
 }
 Acts.tmGo = b => {
@@ -135,10 +135,12 @@ Acts.tmGo = b => {
   if (m === 'corregir') {
     pool = S.cat[asig].filter(u => u.kind === 'test' && okT(u.tema)).map(u => { const w = U.shuffle(u.q.o.map((o, i) => i).filter(i => i !== u.q.c))[0]; return { u: Object.assign({}, u, { id: u.id + ':corr', kind: 'test', _wrong: u.q.o[w] }) }; });
   } else {
-    pool = S.cat[asig].filter(u => (u.kind === 'def' || (u.kind === 'glo' && m !== 'cloze' && m !== 'identifica')) && okT(u.tema));
+    const hasDef = S.cat[asig].some(u => u.kind === 'def');
+    const base = u => u.kind === 'def' || (u.kind === 'glo' && !u.art && (!hasDef || (m !== 'cloze' && m !== 'identifica' && m !== 'distingue')));
+    pool = S.cat[asig].filter(u => base(u) && okT(u.tema));
     if (m === 'cloze') pool = pool.filter(u => clozeParts(u.model, u.term));
     if (m === 'identifica') pool = pool.filter(u => u.llano);
-    if (m === 'distingue') pool = pool.map(u => { const same = S.cat[asig].filter(x => x.kind === 'def' && x.tema === u.tema && x.term !== u.term); if (same.length < 2) return null; return Object.assign({}, u, { _opts: U.shuffle([u.term, ...U.shuffle(same).slice(0, 2).map(x => x.term)]) }); }).filter(Boolean);
+    if (m === 'distingue') pool = pool.map(u => { const same = S.cat[asig].filter(x => x.kind === u.kind && !x.art && x.tema === u.tema && x.term !== u.term); if (same.length < 2) return null; return Object.assign({}, u, { _opts: U.shuffle([u.term, ...U.shuffle(same).slice(0, 2).map(x => x.term)]) }); }).filter(Boolean);
     // Prioriza lo débil y lo que toca repasar.
     pool = pool.map(u => ({ u, w: (() => { const it = S.items.get(u.id); const st = SRS.status(it); return { debil: 0, nuevo: 1, aprendiendo: 2, dominado: 3 }[st] + Math.random(); })() })).sort((a, b) => a.w - b.w);
   }
@@ -150,12 +152,15 @@ Acts.tmGo = b => {
 function vLatin(asig) {
   const packs = asig ? [S.packs[asig]].filter(Boolean) : Object.values(S.packs);
   const L = packs.flatMap(p => (p.latin || []).map((l, i) => ({ l, u: S.cat[p.asig].find(x => x.kind === 'lat' && x.lat === l) })));
-  view().innerHTML = `<h1>Latín jurídico</h1><p class="muted">${L.length} locuciones que aparecen en tus materiales. Traducción y explicación elaboradas por Claude; la página donde aparecen está en cada tema.</p>
-   <div class="row wrap"><button class="btn primary" data-act="latGo" data-m="traduce">Traducir</button><button class="btn primary" data-act="latGo" data-m="locucion">Escribir la locución</button><button class="btn primary" data-act="latGo" data-m="institucion">Relacionar con la institución</button></div>
+  view().innerHTML = `<h1>Latín jurídico</h1><p class="muted">${L.length} locuciones que aparecen en tus materiales${asig ? ' de ' + U.esc(asigName(asig)) : ''}. En Teoría del Derecho la traducción es de Claude; en las demás, la explicación es la del glosario de tu programa.</p>
+   <div class="row wrap"><button class="btn primary" data-act="latGo" data-m="locucion" data-asig="${asig || ''}">Escribir la locución</button><button class="btn" data-act="latGo" data-m="traduce" data-asig="${asig || ''}">Traducir</button><button class="btn" data-act="latGo" data-m="institucion" data-asig="${asig || ''}">Relacionar con la institución</button></div>
+   ${!asig ? `<div class="row wrap">${Object.values(S.packs).filter(p => (p.latin || []).length).map(p => `<a class="chip" href="#latin/${p.asig}">${U.esc(p.nombre)} (${p.latin.length})</a>`).join('')}</div>` : ''}
    ${L.map(({ l, u }) => `<div class="card">${latCard(l)}<p class="small"><span class="tag ${SRS.status(S.items.get(u.id))}">${SRS.status(S.items.get(u.id))}</span></p><details><summary>Ejercicio de memorización</summary><p>Tápala y di en voz alta: <b>${U.esc(l.tr)}</b>. ¿Cuál es la locución? Después explica en una frase con qué institución se relaciona (${U.esc(l.inst)}).</p></details></div>`).join('')}`;
 }
 Acts.latGo = b => {
-  const pool = Object.values(S.cat).flat().filter(u => u.kind === 'lat');
+  const m = b.dataset.m;
+  const pool = Object.values(S.cat).flat().filter(u => u.kind === 'lat' && (!b.dataset.asig || u.asig === b.dataset.asig) && (m !== 'traduce' || u.lat.tr) && (m !== 'institucion' || u.lat.inst));
+  if (!pool.length) { toast('No hay locuciones para este ejercicio'); return; }
   if (!pool.length) return;
   const sorted = pool.map(u => ({ u, w: { debil: 0, nuevo: 1, aprendiendo: 2, dominado: 3 }[SRS.status(S.items.get(u.id))] + Math.random() })).sort((a, b) => a.w - b.w);
   Card.start(sorted.slice(0, 10).map(x => ({ u: x.u })), 'Latín jurídico', { mode: b.dataset.m });
@@ -165,7 +170,8 @@ Acts.latGo = b => {
 const TestTema = {
   start(c, asig, n) {
     const t = S.packs[asig].temas.find(x => x.n === n);
-    c.innerHTML = `<section class="card"><h2>Test del tema ${n}</h2><p class="muted small">${t.test.length} preguntas elaboradas sobre el manual (no son de exámenes reales). Sirven para practicar: los fallos pasan al repaso.</p>
+    if (!t.test.length) { c.innerHTML = `<section class="card"><h2>Test</h2><p>${S.packs[asig].examen.tipo === 'test' ? 'Este tema no tiene preguntas de test.' : 'Esta asignatura no se examina por test. Practica con la pestaña <b>Comprobación</b> y con <b>Práctica</b>.'}</p></section>`; return; }
+    c.innerHTML = `<section class="card"><h2>Test del tema ${n}</h2><p class="muted small">${t.test.length} preguntas${t.test.some(q => q.vf) ? ' (incluye verdadero o falso, como la PEC)' : ''} elaboradas sobre el manual (no son de exámenes reales). Sirven para practicar: los fallos pasan al repaso.</p>
      <div class="row wrap"><button class="btn primary" data-act="ttGo" data-asig="${asig}" data-n="${n}" data-k="10">10 preguntas</button><button class="btn" data-act="ttGo" data-asig="${asig}" data-n="${n}" data-k="999">Todas</button></div></section>`;
   }
 };
@@ -195,7 +201,8 @@ function vSimulacro(asig) {
   view().innerHTML = `<h1>Simulacros</h1>${packs.length ? '' : '<p class="muted">Importa una asignatura.</p>'}
   ${packs.map(p => { const e = p.examen; return `<section class="card"><h2>${U.esc(p.nombre)}</h2>
    ${e && e.tipo === 'test' ? `<p>${e.preguntas} preguntas de ${e.opciones} opciones · ${e.minutos} minutos · acierto +${e.acierto}, fallo ${e.fallo}, en blanco ${e.blanco} · ${U.esc(e.material)}.</p><p class="muted small">${U.esc(e.estado)}. Las preguntas son nuevas, elaboradas sobre el manual por Claude, no de exámenes reales. La nota es orientativa, no una calificación oficial.</p>
-   <button class="btn primary" data-act="simGo" data-asig="${p.asig}">Empezar simulacro</button>` : '<p class="muted">Formato pendiente de verificar.</p>'}</section>`; }).join('')}`;
+   <button class="btn primary" data-act="simGo" data-asig="${p.asig}">Empezar simulacro</button>` : e && e.tipo === 'desarrollo' ? `<p>${U.esc(SimDes.describe(p))} · ${e.minutos} minutos · ${U.esc(e.material)}.</p><p class="muted small">${U.esc(e.criterio)} La corrección es una autoevaluación con rúbrica pedagógica: no es una calificación oficial.</p>
+   <button class="btn primary" data-act="simDesGo" data-asig="${p.asig}">Empezar simulacro</button>` : '<p class="muted">Formato pendiente de verificar.</p>'}</section>`; }).join('')}`;
 }
 Acts.simGo = b => {
   const p = S.packs[b.dataset.asig]; const e = p.examen;
@@ -320,4 +327,64 @@ Acts.trPreg = () => {
     else $$('.grade').forEach(b => b.onclick = async () => { const g = +b.dataset.g; if (g === 2) ok++; const it = S.items.get(u.id) || SRS.fresh(u.id, u.asig, u.kind, u.tema); SRS.grade(it, g, g < 2 ? (u.kind === 'lat' ? 'latin' : 'definicion') : null); await saveItem(it); await log({ t: 'resp', asig: u.asig, tema: u.tema, kind: u.kind, id: u.id, g, e: g < 2 ? (u.kind === 'lat' ? 'latin' : 'definicion') : null, mode: 'trayecto' }); i++; show(false); });
   };
   show(false);
+};
+
+/* ---------- Simulacro de desarrollo (teóricas + caso práctico o comentario) ---------- */
+const SimDes = {
+  describe(p) { return p.examen.partes.map(x => x.k === 'teorica' ? `${x.n} preguntas teóricas${x.responder ? ` (contestas ${x.responder})` : ''}` : x.k === 'caso' ? `${x.n} caso práctico` : `${x.n} comentario de texto obligatorio`).join(' + '); },
+  build(p) {
+    const sims = p.simulacros || []; const done = new Set(((S.progress.get('simdes:' + p.asig) || {}).usados) || []);
+    const pick = sims.find((x, i) => !done.has(i)) || sims[Math.floor(Math.random() * sims.length)];
+    const idx = sims.indexOf(pick); const qs = [];
+    const nT = (p.examen.partes.find(x => x.k === 'teorica') || {}).n || 2;
+    let teo = pick ? pick.teoricas.slice(0, nT) : [];
+    while (teo.length < nT) { const t = U.shuffle(p.temas)[0]; teo.push(`${t.titulo} (tema ${t.n})`); }
+    teo.forEach(q => qs.push({ tipo: 'teorica', q }));
+    const prac = p.examen.partes.find(x => x.k !== 'teorica');
+    if (prac) {
+      let cand = (p.casos || []).filter(c => prac.k === 'comentario' ? c.tipo === 'comentario' : c.tipo !== 'comentario');
+      if (pick && pick.comentario) { const byId = cand.find(c => p.casos.indexOf(c) === pick.comentario - 1 || c.titulo === (p.casos[pick.comentario - 1] || {}).titulo); if (byId) cand = [byId]; }
+      const conSol = cand.filter(c => c.solucion || c.solucionHtml); const c = U.shuffle(conSol.length ? conSol : cand)[0];
+      if (c) qs.push({ tipo: prac.k, caso: p.casos.indexOf(c) });
+    }
+    return { asig: p.asig, titulo: pick ? pick.titulo : 'Simulacro', idx, qs, resp: qs.map(() => ''), end: Date.now() + p.examen.minutos * 60e3, t0: Date.now() };
+  },
+  show() {
+    const s = S.simd; if (!s) { location.hash = '#simulacro'; return; } const p = S.packs[s.asig];
+    view().innerHTML = `<div class="sesshead sticky"><span>${U.esc(s.titulo)} · ${U.esc(p.nombre)}</span><b id="simclock">${p.examen.minutos}:00</b></div>
+     <p class="muted small">${U.esc(SimDes.describe(p))}. ${U.esc(p.examen.material)}. Escribe como en el papel: estructura, términos exactos y fundamento.</p>
+     ${s.qs.map((q, i) => { const c = q.caso !== undefined ? p.casos[q.caso] : null; return `<section class="card"><p class="kicker">${q.tipo === 'teorica' ? 'Pregunta teórica ' + (i + 1) : q.tipo === 'caso' ? 'Caso práctico' : 'Comentario de texto'}</p>
+       ${q.q ? `<div class="prompt">${U.md(q.q)}</div>` : ''}${c ? `<h3>${U.esc(c.titulo)}</h3>${c.fuente ? `<p class="src">${safeHtml(c.fuente)}</p>` : ''}<blockquote><p>${U.md(c.caso)}</p></blockquote>${c.pregunta ? `<p><b>${U.md(c.pregunta).replace(/\n/g, '<br>')}</b></p>` : ''}` : ''}
+       <textarea data-r="${i}" rows="10">${U.esc(s.resp[i])}</textarea></section>`; }).join('')}
+     <button class="btn primary big" data-act="simDesEnd">Entregar</button>`;
+    $$('textarea[data-r]').forEach(t => t.oninput = () => { s.resp[+t.dataset.r] = t.value; });
+  },
+  async finish() {
+    const s = S.simd; const p = S.packs[s.asig]; S.simd = null; clearInterval(S.simTick); Timer.stop();
+    const prog = S.progress.get('simdes:' + p.asig) || { id: 'simdes:' + p.asig, usados: [] }; if (s.idx >= 0) prog.usados.push(s.idx); await saveProgress(prog);
+    S.simdRes = s;
+    const crit = (p.rubrica && p.rubrica.length ? p.rubrica.map(r => r.t) : RUBRICA);
+    view().innerHTML = `<section class="card"><h1>Autocorrección</h1><p class="muted">${Math.round((Date.now() - s.t0) / 60000)} minutos. Compara cada respuesta con su referencia y puntúa con la rúbrica. Es una rúbrica pedagógica, no el baremo oficial: ${U.esc(p.examen.criterio)}</p></section>
+     ${s.qs.map((q, i) => { const c = q.caso !== undefined ? p.casos[q.caso] : null; const tema = q.q ? (p.temas.find(t => q.q.includes('Lección ' + t.n + '.') || q.q.includes('tema ' + t.n + ')')) || null) : null;
+       return `<section class="card"><p class="kicker">${q.tipo === 'teorica' ? 'Pregunta teórica ' + (i + 1) : q.tipo === 'caso' ? 'Caso práctico' : 'Comentario de texto'}</p>${q.q ? `<p><b>${U.md(q.q)}</b></p>` : `<p><b>${U.esc(c.titulo)}</b></p>`}
+       <details><summary>Tu respuesta (${U.words(s.resp[i])} palabras)</summary><p>${U.esc(s.resp[i]).replace(/\n/g, '<br>') || '<i>En blanco</i>'}</p></details>
+       ${c ? (c.solucionHtml ? `<div class="model rich">${safeHtml(c.solucionHtml)}</div>` : c.solucion ? `<div class="model"><b>Solución</b><p>${U.md(c.solucion).replace(/\n/g, '<br>')}</p></div>` : '<p class="muted">Tus materiales no traen la solución de este caso.</p>') : `<p class="muted">Referencia: ${tema ? `<a href="#tema/${p.asig}/${tema.n}">tema ${tema.n}. ${U.esc(tema.titulo)}</a>` : 'el epígrafe correspondiente del temario'}.</p>`}
+       ${crit.map((r, k) => `<div class="rub"><span>${U.esc(r)}</span>${[0, 1, 2].map(g => `<button class="chip" data-act="rubSim" data-q="${i}" data-r="${k}" data-g="${g}">${g}</button>`).join('')}</div>`).join('')}</section>`; }).join('')}
+     <div class="row wrap"><button class="btn" data-act="simDesClaude">Copiar todo para corregir con Claude</button><button class="btn primary" data-act="simDesSave">Guardar resultado</button></div>`;
+  }
+};
+Acts.simDesGo = b => {
+  const p = S.packs[b.dataset.asig]; S.simd = SimDes.build(p); Timer.begin(p.asig, 'simulacro');
+  location.hash = '#simdes';
+  clearInterval(S.simTick); S.simTick = setInterval(() => { const el = $('#simclock'); if (!S.simd) { clearInterval(S.simTick); return; } if (!el) return; const ms = S.simd.end - Date.now(); if (ms <= 0) { clearInterval(S.simTick); SimDes.finish(); return; } el.textContent = `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`; el.classList.toggle('late', ms < 10 * 60e3); }, 500);
+};
+Acts.simDesEnd = async () => { const blank = S.simd.resp.filter(r => !r.trim()).length; const ok = await dialog(`<h2>¿Entregar?</h2><p>${blank ? `Tienes ${blank} respuesta(s) en blanco.` : 'Has respondido todo.'}</p>`, [{ t: 'Seguir', v: false }, { t: 'Entregar', v: true, cls: 'primary' }]); if (ok) SimDes.finish(); };
+Acts.rubSim = b => { $$(`[data-act=rubSim][data-q="${b.dataset.q}"][data-r="${b.dataset.r}"]`).forEach(x => x.classList.toggle('on', x === b)); };
+Acts.simDesClaude = () => { const s = S.simdRes; const p = S.packs[s.asig]; const txt = `Corrige mi simulacro de ${p.nombre} (UNED). Formato: ${SimDes.describe(p)}. Criterio de la guía: ${p.examen.criterio} Para cada respuesta: errores conceptuales y terminológicos, omisiones, estructura, respuesta modelo y nota orientativa (no oficial).\n\n` + s.qs.map((q, i) => { const c = q.caso !== undefined ? p.casos[q.caso] : null; return `${i + 1}. ${q.q ? U.plain(q.q) : (c.tipo === 'comentario' ? 'Comentario: ' : 'Caso: ') + U.plain(c.caso)}\nMi respuesta: ${s.resp[i]}`; }).join('\n\n'); navigator.clipboard.writeText(txt).then(() => toast('Copiado. Pégalo en un chat con Claude.'), () => toast('No se ha podido copiar')); };
+Acts.simDesSave = async () => {
+  const s = S.simdRes; const p = S.packs[s.asig]; const per = s.qs.map((q, i) => { const on = $$(`[data-act=rubSim][data-q="${i}"].on`).map(x => +x.dataset.g); const max = $$(`[data-act=rubSim][data-q="${i}"][data-g="2"]`).length * 2; return max ? on.reduce((a, b) => a + b, 0) / max : 0; });
+  const nota = 10 * per.reduce((a, b) => a + b, 0) / per.length;
+  await DB.put('sims', { id: 'sim' + Date.now(), asig: s.asig, fecha: new Date().toISOString(), n: s.qs.length, aciertos: 0, fallos: 0, blancos: s.resp.filter(r => !r.trim()).length, nota, dur: Date.now() - s.t0, desarrollo: true, porPregunta: per });
+  for (const [i, q] of s.qs.entries()) await log({ t: 'redaccion', asig: s.asig, total: per[i], sim: true });
+  toast(`Guardado: ${nota.toFixed(1)} sobre 10 (autoevaluación orientativa)`); location.hash = '#estadisticas';
 };

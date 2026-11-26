@@ -65,19 +65,21 @@ function buildCatalog(p) {
     t.autoeval.forEach((q, i) => c.push({ id: `${A}:ae:${t.n}:${i}`, asig: A, kind: 'ae', tema: t.n, q: q.q, model: q.orientacion, ref: q.ref }));
     t.test.forEach((q, i) => c.push({ id: `${A}:test:${t.n}:${i}`, asig: A, kind: 'test', tema: t.n, q }));
   }
-  (p.glosario || []).forEach((g, i) => c.push({ id: `${A}:glo:${i}`, asig: A, kind: 'glo', tema: g.tema, term: g.t, model: g.d }));
+  (p.glosario || []).forEach((g, i) => c.push({ id: `${A}:glo:${i}`, asig: A, kind: 'glo', tema: g.tema, term: g.t, model: g.d, art: !!g.articulo }));
   (p.latin || []).forEach((l, i) => c.push({ id: `${A}:lat:${i}`, asig: A, kind: 'lat', tema: l.temas[0], temas: l.temas, lat: l }));
   S.cat[A] = c;
 }
 const catById = id => { const a = id.split(':')[0]; return (S.cat[a] || []).find(x => x.id === id); };
 const apKey = (a, t, ap) => `ap:${a}:${t}:${ap}`;
 const apStudied = (a, t, ap) => !!(S.progress.get(apKey(a, t, ap)) || {}).estudiado;
-function temaStudiedPct(a, t) { const tm = S.packs[a] && S.packs[a].temas.find(x => x.n === +t); if (!tm) return 0; const n = tm.apartados.length; return n ? tm.apartados.filter(ap => apStudied(a, t, ap.id)).length / n : 0; }
+const examAps = tm => tm.apartados.filter(ap => ap.examen !== 'no');
+function temaStudiedPct(a, t) { const tm = S.packs[a] && S.packs[a].temas.find(x => x.n === +t); if (!tm) return 0; const aps = examAps(tm); const n = aps.length; return n ? aps.filter(ap => apStudied(a, t, ap.id)).length / n : 0; }
 /* Una unidad entra en el repaso cuando has estudiado su apartado (o su tema, si no tiene apartado). Los test solo entran si los fallas. */
 function unlocked(u) {
   if (u.kind === 'test') return S.items.has(u.id);
   if (u.kind === 'def') return apStudied(u.asig, u.tema, u.ap);
-  if (u.kind === 'lat') return u.temas.some(t => temaStudiedPct(u.asig, t) > 0);
+  if (u.kind === 'lat') return u.temas.length ? u.temas.some(t => temaStudiedPct(u.asig, t) > 0) : S.packs[u.asig].temas.some(t => temaStudiedPct(u.asig, t.n) > 0);
+  if (u.kind === 'glo' && !u.tema) return S.packs[u.asig].temas.some(t => temaStudiedPct(u.asig, t.n) > 0);
   return temaStudiedPct(u.asig, u.tema) >= 0.5;
 }
 
@@ -105,14 +107,14 @@ async function prep(asig) {
   const logs = (await DB.all('logs')).filter(l => l.asig === asig);
   const concepts = S.cat[asig].filter(u => ['def', 'glo', 'lat', 'ae'].includes(u.kind));
   const mastered = concepts.filter(u => SRS.mastered(S.items.get(u.id))).length;
-  const aps = p.temas.flatMap(t => t.apartados.map(a => [t.n, a.id]));
+  const aps = p.temas.flatMap(t => examAps(t).map(a => [t.n, a.id]));
   const studied = aps.filter(([t, a]) => apStudied(asig, t, a)).length;
   const tests = logs.filter(l => l.t === 'test').slice(-80);
   const acc = tests.length ? tests.filter(l => l.ok).length / tests.length : null;
   const sims = (await DB.all('sims')).filter(s => s.asig === asig).sort((a, b) => a.fecha < b.fecha ? -1 : 1).slice(-3);
   const simAvg = sims.length ? sims.reduce((s, x) => s + x.nota, 0) / sims.length : null;
   const ms = logs.filter(l => l.t === 'tiempo').reduce((s, l) => s + l.ms, 0);
-  const parts = { cobertura: studied / aps.length, dominio: mastered / concepts.length, test: acc, simulacro: simAvg === null ? null : simAvg / 10 };
+  const parts = { cobertura: aps.length ? studied / aps.length : 0, dominio: concepts.length ? mastered / concepts.length : 0, test: acc, simulacro: simAvg === null ? null : simAvg / 10 };
   const score = 0.15 * parts.cobertura + 0.4 * parts.dominio + 0.2 * (acc ?? 0) + 0.25 * (parts.simulacro ?? 0);
   return { score, parts, mastered, concepts: concepts.length, studied, aps: aps.length, tests: tests.length, sims: sims.length, horas: ms / 36e5 };
 }
@@ -133,7 +135,7 @@ function planFor(day) {
   const lect = [];
   for (const a of loaded) {
     const p = S.packs[a.id]; const ex = examOf(a.id);
-    const pend = p.temas.flatMap(tm => tm.apartados.filter(ap => !apStudied(a.id, tm.n, ap.id)).map(ap => ({ tema: tm.n, ap })));
+    const pend = p.temas.flatMap(tm => examAps(tm).filter(ap => !apStudied(a.id, tm.n, ap.id)).map(ap => ({ tema: tm.n, ap })));
     if (!pend.length) continue;
     const limit = ex ? U.addDays(ex.d, -10) : U.addDays(day, 30);
     const fd = Math.max(1, freeDaysUntil(day, limit));
@@ -163,7 +165,7 @@ function route() {
   const r = {
     inicio: vInicio, asignaturas: vAsignaturas, asig: () => vAsig(h[1]), tema: () => vTema(h[1], +h[2], h[3], h[4]),
     repaso: () => vRepaso(h[1]), terminologia: () => vTermino(h[1], h[2]), latin: () => vLatin(h[1]), simulacro: () => vSimulacro(h[1]),
-    respuestas: () => vRespuestas(h[1], h[2]), trayecto: vTrayecto, calendario: vCalendario, estadisticas: vStats, copias: vCopias,
+    respuestas: () => vRespuestas(h[1], h[2]), caso: () => vCaso(h[1], h[2]), simdes: () => SimDes.show(), trayecto: vTrayecto, calendario: vCalendario, estadisticas: vStats, copias: vCopias,
     ajustes: vAjustes, videoteca: () => vVideoteca(h[1], h[2]), mas: vMas
   }[h[0]] || vInicio;
   window.scrollTo(0, 0);
@@ -251,7 +253,7 @@ async function vAsig(id) {
    <dl class="kv"><dt>Apartados estudiados</dt><dd>${pr.studied} de ${pr.aps}</dd><dt>Conceptos dominados</dt><dd>${pr.mastered} de ${pr.concepts}</dd>
    <dt>Acierto en test (últimos ${pr.tests})</dt><dd>${pr.parts.test === null ? '—' : Math.round(pr.parts.test * 100) + ' %'}</dd><dt>Simulacros</dt><dd>${pr.sims ? (pr.parts.simulacro * 10).toFixed(1) + ' de media' : '—'}</dd><dt>Horas registradas</dt><dd>${pr.horas.toFixed(1)}</dd></dl></section>
   <h2>Temario</h2>
-  ${p.temas.map(t => { const pct = Math.round(temaStudiedPct(id, t.n) * 100); return `<a class="card link tema" href="#tema/${id}/${t.n}"><span class="num">${t.n}</span><div><h3>${U.esc(t.titulo)}</h3><p class="muted small">${U.esc(t.paginas)} · ${t.apartados.length} apartados</p><span class="meter"><i style="width:${pct}%"></i></span></div><b>${pct} %</b></a>`; }).join('')}`;
+  ${p.temas.map(t => { const pct = Math.round(temaStudiedPct(id, t.n) * 100); return `<a class="card link tema" href="#tema/${id}/${t.n}"><span class="num">${t.n}</span><div><h3>${U.esc(t.titulo)}</h3><p class="muted small">${U.esc(t.paginas)} · ${examAps(t).length} apartados${examAps(t).length ? '' : ' · <b>no entra en examen</b>'}</p><span class="meter"><i style="width:${pct}%"></i></span></div><b>${pct} %</b></a>`; }).join('')}`;
 }
 
 /* ---------- Calendario ---------- */
@@ -280,7 +282,7 @@ async function vStats() {
     const ss = sims.filter(s => s.asig === a.id).sort((x, y) => x.fecha < y.fecha ? -1 : 1);
     blocks.push(`<section class="card"><h2>${U.esc(a.nombre)}</h2><p>Preparación demostrada <b>${Math.round(pr.score * 100)} %</b> · horas registradas <b>${pr.horas.toFixed(1)}</b></p>
       <div class="scroll"><table><thead><tr><th>Tema</th><th class="r">Estudiado</th><th class="r">Dominado</th><th class="r">Test</th></tr></thead><tbody>${rows}</tbody></table></div>
-      <h3>Simulacros</h3>${ss.length ? `<ul class="plain">${ss.map(s => `<li>${U.esc(U.fmtDay(s.fecha.slice(0, 10)))}: <b>${s.nota.toFixed(2)}</b> (${s.aciertos} bien, ${s.fallos} mal, ${s.blancos} en blanco)</li>`).join('')}</ul>` : '<p class="muted">Ninguno todavía.</p>'}</section>`);
+      <h3>Simulacros</h3>${ss.length ? `<ul class="plain">${ss.map(s => `<li>${U.esc(U.fmtDay(s.fecha.slice(0, 10)))}: <b>${s.nota.toFixed(2)}</b> ${s.desarrollo ? '(autoevaluación con rúbrica, desarrollo)' : `(${s.aciertos} bien, ${s.fallos} mal, ${s.blancos} en blanco)`}</li>`).join('')}</ul>` : '<p class="muted">Ninguno todavía.</p>'}</section>`);
   }
   if (tok !== S.rt) return; view().innerHTML = `<h1>Estadísticas</h1>${blocks.join('') || '<p class="muted">Importa una asignatura para ver datos.</p>'}
    <section class="card"><h2>Tipos de error</h2>${Object.keys(errs).length ? `<ul class="plain">${SRS.ERRORS.filter(e => errs[e[0]]).map(e => `<li>${e[1]}: <b>${errs[e[0]]}</b></li>`).join('')}</ul>` : '<p class="muted">Aún no hay errores registrados.</p>'}</section>`;
@@ -426,7 +428,7 @@ async function vVideoteca(asig, tema) {
     : `<div class="card"><p>Todavía no hay grabaciones registradas${tema ? ' para este tema' : ''}.</p><p class="muted">La búsqueda en INTECCA es la etapa 7. Te pediré permiso antes de entrar con tu sesión en Chrome; no se guardarán contraseñas ni cookies, y solo se registrarán enlaces, sin descargar vídeos.</p></div>`}`;
 }
 
-const APPVER = '0.1.5';
+const APPVER = '0.2.0';
 /* Botón propio de instalación (Chrome para Android lo permite). */
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; const b = document.getElementById('instalar'); if (b) b.hidden = false; });
 window.addEventListener('appinstalled', () => { S.installEvt = null; toast('App instalada: ya está en tu pantalla de inicio'); const b = document.getElementById('instalar'); if (b) b.hidden = true; });
