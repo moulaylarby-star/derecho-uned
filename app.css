@@ -136,3 +136,5 @@ nav.bar a.on{color:var(--accent)}
 .apartado.fuera{opacity:.75;border-style:dashed}
 .def.art{border-left-color:var(--warn)}
 .chip{text-decoration:none;display:inline-flex;align-items:center}
+details.externo{border:1px dashed var(--line,#ccc);border-radius:12px;padding:8px 12px;margin:8px 0}
+details.externo>summary{color:var(--muted,#555)}

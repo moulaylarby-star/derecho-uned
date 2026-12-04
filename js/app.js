@@ -72,7 +72,7 @@ function buildCatalog(p) {
 const catById = id => { const a = id.split(':')[0]; return (S.cat[a] || []).find(x => x.id === id); };
 const apKey = (a, t, ap) => `ap:${a}:${t}:${ap}`;
 const apStudied = (a, t, ap) => !!(S.progress.get(apKey(a, t, ap)) || {}).estudiado;
-const examAps = tm => tm.apartados.filter(ap => ap.examen !== 'no');
+const examAps = tm => tm.apartados.filter(ap => ap.examen !== 'no' && ap.fuente !== 'externo');
 function temaStudiedPct(a, t) { const tm = S.packs[a] && S.packs[a].temas.find(x => x.n === +t); if (!tm) return 0; const aps = examAps(tm); const n = aps.length; return n ? aps.filter(ap => apStudied(a, t, ap.id)).length / n : 0; }
 /* Una unidad entra en el repaso cuando has estudiado su apartado (o su tema, si no tiene apartado). Los test solo entran si los fallas. */
 function unlocked(u) {
@@ -428,7 +428,7 @@ async function vVideoteca(asig, tema) {
     : `<div class="card"><p>Todavía no hay grabaciones registradas${tema ? ' para este tema' : ''}.</p><p class="muted">La búsqueda en INTECCA es la etapa 7. Te pediré permiso antes de entrar con tu sesión en Chrome; no se guardarán contraseñas ni cookies, y solo se registrarán enlaces, sin descargar vídeos.</p></div>`}`;
 }
 
-const APPVER = '0.3.0';
+const APPVER = '0.3.1';
 /* Botón propio de instalación (Chrome para Android lo permite). */
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; const b = document.getElementById('instalar'); if (b) b.hidden = false; });
 window.addEventListener('appinstalled', () => { S.installEvt = null; toast('App instalada: ya está en tu pantalla de inicio'); const b = document.getElementById('instalar'); if (b) b.hidden = true; });

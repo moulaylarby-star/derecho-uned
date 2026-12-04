@@ -61,10 +61,10 @@ async function vTema(asig, n, apId, tab) {
   if (tab === 'explicacion') {
     c.innerHTML = `${t.objetivos || t.resumen || t.excluido ? `<section class="card intro">${t.objetivos ? `<h2>Objetivos</h2><p>${U.md(t.objetivos)}</p>` : ''}${t.resumen ? `<details><summary>Resumen del tema</summary><p>${U.md(t.resumen)}</p></details>` : ''}${t.excluido ? `<aside class="ojo"><b>Lo que no entra en examen</b><p>${U.md(t.excluido)}</p></aside>` : ''}</section>` : ''}
     ${t.apartados.map((ap, i) => { const pr = S.progress.get(apKey(asig, n, ap.id)) || {};
-      return `<section class="apartado ${ap.examen === 'no' ? 'fuera' : ''}" id="ap-${U.esc(ap.id)}" data-ap="${U.esc(ap.id)}"><h2 class="${ap.nivel > 1 ? 'n' + ap.nivel : ''}">${U.esc(ap.id)}. ${U.md(ap.titulo)}</h2>${ap.examen === 'no' ? '<p><span class="tag debil">No entra en examen</span></p>' : ''}${ap.fuente === 'lex' ? '<p><span class="tag warn">Apuntes de alumno · pendiente de verificar con el manual</span></p>' : ap.fuente === 'manual' ? '<p><span class="tag dominado">Redactado sobre el manual</span></p>' : ''}${ap.ref ? `<p class="src">${U.esc(ap.ref)}</p>` : ''}
-       <div class="texto">${ap.bloques.map((b, bi) => `<div data-b="${i}.${bi}">${renderBlock(b)}</div>`).join('')}</div>
+      return `<section class="apartado ${ap.examen === 'no' ? 'fuera' : ''}" id="ap-${U.esc(ap.id)}" data-ap="${U.esc(ap.id)}"><h2 class="${ap.nivel > 1 ? 'n' + ap.nivel : ''}">${U.esc(ap.id)}. ${U.md(ap.titulo)}</h2>${ap.examen === 'no' ? '<p><span class="tag debil">No entra en examen</span></p>' : ''}${ap.fuente === 'lex' ? '<p><span class="tag warn">Apuntes de alumno · pendiente de verificar con el manual</span></p>' : ap.fuente === 'manual' ? '<p><span class="tag dominado">Redactado sobre el manual</span></p>' : ap.fuente === 'externo' ? '<p><span class="tag warn">Complementario externo · no es tu manual · no cuenta para el progreso</span></p>' : ''}${ap.ref ? `<p class="src">${U.esc(ap.ref)}</p>` : ''}
+       ${ap.fuente === 'externo' ? `<details class="externo"><summary>Abrir la lectura complementaria</summary><div class="texto">${ap.bloques.map((b, bi) => `<div data-b="${i}.${bi}">${renderBlock(b)}</div>`).join('')}</div></details></section>` : `<div class="texto">${ap.bloques.map((b, bi) => `<div data-b="${i}.${bi}">${renderBlock(b)}</div>`).join('')}</div>
        <div class="marca"><button class="btn sm ${pr.estudiado ? 'ok' : ''}" data-act="marcaAp" data-asig="${asig}" data-n="${n}" data-ap="${U.esc(ap.id)}">${pr.estudiado ? '✓ Estudiado' : 'Marcar como estudiado'}</button>
-       <span class="seg">¿Lo has entendido? <button class="chip ${pr.comprendido === 'si' ? 'on' : ''}" data-act="comprAp" data-v="si" data-asig="${asig}" data-n="${n}" data-ap="${U.esc(ap.id)}">Sí</button><button class="chip ${pr.comprendido === 'dudas' ? 'on' : ''}" data-act="comprAp" data-v="dudas" data-asig="${asig}" data-n="${n}" data-ap="${U.esc(ap.id)}">Tengo dudas</button></span></div></section>`; }).join('')}`;
+       <span class="seg">¿Lo has entendido? <button class="chip ${pr.comprendido === 'si' ? 'on' : ''}" data-act="comprAp" data-v="si" data-asig="${asig}" data-n="${n}" data-ap="${U.esc(ap.id)}">Sí</button><button class="chip ${pr.comprendido === 'dudas' ? 'on' : ''}" data-act="comprAp" data-v="dudas" data-asig="${asig}" data-n="${n}" data-ap="${U.esc(ap.id)}">Tengo dudas</button></span></div></section>`}`; }).join('')}`;
     Timer.begin(asig, 'lectura');
     if (apId && !TEMA_TABS.some(x => x[0] === apId)) { const el = document.getElementById('ap-' + apId); if (el) setTimeout(() => el.scrollIntoView(), 30); }
     // Guarda por dónde vas (para «Continuar» y el modo trayecto).
@@ -93,7 +93,7 @@ async function vTema(asig, n, apId, tab) {
   } else if (tab === 'test') {
     TestTema.start(c, asig, n);
   } else if (tab === 'fuentes') {
-    const inc = (p.incidencias || []).filter(i => new RegExp('Tema ' + n + '\\b').test(i.tit + ' ' + i.x));
+    const inc = (p.incidencias || []).filter(i => { const tx = i.tit + ' ' + i.x; return new RegExp('Tema ' + n + '\\b').test(tx) || !/Tema \d+\b/.test(tx); });
     c.innerHTML = `<section class="card"><h2>Fuentes</h2><p><b>Manual:</b> ${U.md(p.fuente.manual)} — ${U.esc(t.paginas)}</p><p><b>Contraste:</b> ${U.md(p.fuente.apuntes || '—')}</p><p><span class="tag dominado">${U.esc(p.fuente.estado)}</span></p><p class="muted small">${U.esc(p.fuente.nota)}</p>
      <h3>Bibliografía citada en el tema</h3><ul>${(t.referencias || []).map(r => `<li>${U.md(r)}</li>`).join('')}</ul></section>
      <section class="card"><h2>Incidencias detectadas en las fuentes</h2>${inc.length ? inc.map(i => `<aside class="nota ${i.tipo}"><b>${U.md(i.tit)}</b><p>${U.md(i.x)}</p></aside>`).join('') : '<p class="muted">Ninguna específica de este tema.</p>'}</section>`;
@@ -177,6 +177,7 @@ Acts.ttsStop = () => TTS.stop();
 function temaItems(asig, n, fromAp, fromB) {
   const t = S.packs[asig].temas.find(x => x.n === n); const items = []; let started = !fromAp;
   t.apartados.forEach((ap, i) => {
+    if (ap.fuente === 'externo') return;
     if (!started && ap.id === fromAp) started = true; if (!started) return;
     items.push({ text: `Apartado ${ap.id}. ${U.plain(ap.titulo)}.`, el: document.getElementById('ap-' + ap.id), mark: () => saveProgress({ id: 'tts:' + asig, tema: n, ap: ap.id, b: 0 }) });
     ap.bloques.forEach((b, bi) => { if (ap.id === fromAp && fromB && bi < fromB) return; const tx = blockText(b); if (tx) items.push({ text: tx, el: document.querySelector(`[data-b="${i}.${bi}"]`), mark: () => saveProgress({ id: 'tts:' + asig, tema: n, ap: ap.id, b: bi }) }); });
