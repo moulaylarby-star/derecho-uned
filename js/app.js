@@ -282,7 +282,7 @@ async function vStats() {
     const ss = sims.filter(s => s.asig === a.id).sort((x, y) => x.fecha < y.fecha ? -1 : 1);
     blocks.push(`<section class="card"><h2>${U.esc(a.nombre)}</h2><p>Preparación demostrada <b>${Math.round(pr.score * 100)} %</b> · horas registradas <b>${pr.horas.toFixed(1)}</b></p>
       <div class="scroll"><table><thead><tr><th>Tema</th><th class="r">Estudiado</th><th class="r">Dominado</th><th class="r">Test</th></tr></thead><tbody>${rows}</tbody></table></div>
-      <h3>Simulacros</h3>${ss.length ? `<ul class="plain">${ss.map(s => `<li>${U.esc(U.fmtDay(s.fecha.slice(0, 10)))}: <b>${s.nota.toFixed(2)}</b> ${s.desarrollo ? '(autoevaluación con rúbrica, desarrollo)' : `(${s.aciertos} bien, ${s.fallos} mal, ${s.blancos} en blanco)`}</li>`).join('')}</ul>` : '<p class="muted">Ninguno todavía.</p>'}</section>`);
+      <h3>Simulacros</h3>${ss.length ? `<ul class="plain">${ss.map(s => `<li>${U.esc(U.fmtDay(s.fecha.slice(0, 10)))}: <b>${s.nota.toFixed(2)}</b> ${s.mixto ? `(test ${s.partes[0].toFixed(1)} + desarrollo ${s.partes[1].toFixed(1)}${s.nota === 0 ? ', NO APTO' : ''})` : s.desarrollo ? '(autoevaluación con rúbrica, desarrollo)' : `(${s.aciertos} bien, ${s.fallos} mal, ${s.blancos} en blanco)`}</li>`).join('')}</ul>` : '<p class="muted">Ninguno todavía.</p>'}</section>`);
   }
   if (tok !== S.rt) return; view().innerHTML = `<h1>Estadísticas</h1>${blocks.join('') || '<p class="muted">Importa una asignatura para ver datos.</p>'}
    <section class="card"><h2>Tipos de error</h2>${Object.keys(errs).length ? `<ul class="plain">${SRS.ERRORS.filter(e => errs[e[0]]).map(e => `<li>${e[1]}: <b>${errs[e[0]]}</b></li>`).join('')}</ul>` : '<p class="muted">Aún no hay errores registrados.</p>'}</section>`;
@@ -428,7 +428,7 @@ async function vVideoteca(asig, tema) {
     : `<div class="card"><p>Todavía no hay grabaciones registradas${tema ? ' para este tema' : ''}.</p><p class="muted">La búsqueda en INTECCA es la etapa 7. Te pediré permiso antes de entrar con tu sesión en Chrome; no se guardarán contraseñas ni cookies, y solo se registrarán enlaces, sin descargar vídeos.</p></div>`}`;
 }
 
-const APPVER = '0.2.0';
+const APPVER = '0.3.0';
 /* Botón propio de instalación (Chrome para Android lo permite). */
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; const b = document.getElementById('instalar'); if (b) b.hidden = false; });
 window.addEventListener('appinstalled', () => { S.installEvt = null; toast('App instalada: ya está en tu pantalla de inicio'); const b = document.getElementById('instalar'); if (b) b.hidden = true; });
