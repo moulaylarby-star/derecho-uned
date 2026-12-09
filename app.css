@@ -138,3 +138,4 @@ nav.bar a.on{color:var(--accent)}
 .chip{text-decoration:none;display:inline-flex;align-items:center}
 details.externo{border:1px dashed var(--line,#ccc);border-radius:12px;padding:8px 12px;margin:8px 0}
 details.externo>summary{color:var(--muted,#555)}
+details.ae.real>summary{border-left:3px solid var(--accent,#0b6e4f);padding-left:.5rem}
