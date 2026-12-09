@@ -428,7 +428,7 @@ async function vVideoteca(asig, tema) {
     : `<div class="card"><p>Todavía no hay grabaciones registradas${tema ? ' para este tema' : ''}.</p><p class="muted">La búsqueda en INTECCA es la etapa 7. Te pediré permiso antes de entrar con tu sesión en Chrome; no se guardarán contraseñas ni cookies, y solo se registrarán enlaces, sin descargar vídeos.</p></div>`}`;
 }
 
-const APPVER = '0.3.4';
+const APPVER = '0.3.5';
 /* Botón propio de instalación (Chrome para Android lo permite). */
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; const b = document.getElementById('instalar'); if (b) b.hidden = false; });
 window.addEventListener('appinstalled', () => { S.installEvt = null; toast('App instalada: ya está en tu pantalla de inicio'); const b = document.getElementById('instalar'); if (b) b.hidden = true; });
