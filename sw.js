@@ -1,5 +1,5 @@
 /* Service worker: guarda la app para abrirla sin conexión. El temario no pasa por aquí: vive en IndexedDB. */
-const VERSION = 'derecho-uned-v0.3.5';
+const VERSION = 'derecho-uned-v0.3.6';
 const SHELL = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'js/db.js', 'js/core.js', 'js/app.js', 'js/study.js', 'js/practice.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
