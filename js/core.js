@@ -5,8 +5,24 @@ const U = {
   esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); },
   /* Formato del temario: **negrita**, *cursiva*, <br>. Todo lo demás se escapa. */
   md(s) {
-    return U.esc(s).replace(/&lt;br\s*\/?&gt;/g, '<br>')
-      .replace(/\*\*\*([^*]+?)\*\*\*/g, '<strong><em>$1</em></strong>')
+    const e = U.esc(s).replace(/&lt;br\s*\/?&gt;/g, '<br>');
+    /* Marcas anidadas (**negrita con *cursiva***, ***x*** junto a **y**): se resuelven con una pila. */
+    const T = { b: ['<strong>', '</strong>'], i: ['<em>', '</em>'] };
+    let out = '', st = [];
+    const close = k => { const j = st.lastIndexOf(k); const re = st.slice(j + 1); for (let x = st.length - 1; x >= j; x--) out += T[st[x]][1]; st = st.slice(0, j); re.forEach(r => { out += T[r][0]; st.push(r); }); };
+    const open = k => { out += T[k][0]; st.push(k); };
+    for (const part of e.split(/(\*{1,3})/)) {
+      if (!/^\*+$/.test(part)) { out += part; continue; }
+      const hb = st.includes('b'), hi = st.includes('i');
+      if (part.length === 1) hi ? close('i') : open('i');
+      else if (part.length === 2) hb ? close('b') : open('b');
+      else if (hb && hi) { close(st[st.length - 1]); close(st[st.length - 1]); }
+      else if (hb) { close('b'); open('i'); }
+      else if (hi) { close('i'); open('b'); }
+      else { open('b'); open('i'); }
+    }
+    if (!st.length) return out;
+    return e.replace(/\*\*\*([^*]+?)\*\*\*/g, '<strong><em>$1</em></strong>')
       .replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>')
       .replace(/\*([^*\n]+?)\*/g, '<em>$1</em>');
   },
