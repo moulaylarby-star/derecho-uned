@@ -171,7 +171,7 @@ const TestTema = {
   start(c, asig, n) {
     const t = S.packs[asig].temas.find(x => x.n === n);
     if (!t.test.length) { c.innerHTML = `<section class="card"><h2>Test</h2><p>${S.packs[asig].examen.tipo === 'test' ? 'Este tema no tiene preguntas de test.' : 'Esta asignatura no se examina por test. Practica con la pestaña <b>Comprobación</b> y con <b>Práctica</b>.'}</p></section>`; return; }
-    c.innerHTML = `<section class="card"><h2>Test del tema ${n}</h2><p class="muted small">${t.test.length} preguntas${t.test.some(q => q.vf) ? ' (incluye verdadero o falso, como la PEC)' : ''} elaboradas sobre el manual (no son de exámenes reales). Sirven para practicar: los fallos pasan al repaso.</p>
+    c.innerHTML = `<section class="card"><h2>Test del tema ${n}</h2><p class="muted small">${t.test.length} preguntas${t.test.some(q => q.vf) ? ' (incluye verdadero o falso, como la PEC)' : ''}${(nr => nr === 0 ? ' elaboradas sobre el manual (no son de exámenes reales)' : nr === t.test.length ? ', todas de exámenes reales' : `: ${nr} de exámenes reales y ${t.test.length - nr} elaboradas sobre el manual`)(t.test.filter(q => q.real).length)}. Sirven para practicar: los fallos pasan al repaso.</p>
      <div class="row wrap"><button class="btn primary" data-act="ttGo" data-asig="${asig}" data-n="${n}" data-k="10">10 preguntas</button><button class="btn" data-act="ttGo" data-asig="${asig}" data-n="${n}" data-k="999">Todas</button></div></section>`;
   }
 };
@@ -200,23 +200,43 @@ function vSimulacro(asig) {
   const packs = asig ? [S.packs[asig]].filter(Boolean) : Object.values(S.packs);
   view().innerHTML = `<h1>Simulacros</h1>${packs.length ? '' : '<p class="muted">Importa una asignatura.</p>'}
   ${packs.map(p => { const e = p.examen; return `<section class="card"><h2>${U.esc(p.nombre)}</h2>
-   ${e && e.tipo === 'test' ? `<p>${e.mixto ? `Examen mixto de ${e.minutos} minutos. <b>Parte 1:</b> test de ${e.preguntas} preguntas de ${e.opciones} opciones; los fallos no restan y la nota sigue el baremo oficial no lineal (13 aciertos = 5). <b>Parte 2:</b> se ofrecen dos temas de desarrollo y contestas uno. La nota es la media de las dos partes; un cero en cualquiera es NO APTO` : `${e.preguntas} preguntas de ${e.opciones} opciones · ${e.minutos} minutos · acierto +${e.acierto}, fallo ${e.fallo}, en blanco ${e.blanco}`} · ${U.esc(e.material)}.</p><p class="muted small">${U.esc(e.estado)}. ${S.packs[p.asig].temas.some(t => t.test.some(q => q.real)) ? 'Las preguntas son reales de exámenes anteriores.' : 'Las preguntas son nuevas, elaboradas sobre el manual por Claude, no de exámenes reales.'} La nota es orientativa, no una calificación oficial.</p>
-   <button class="btn primary" data-act="simGo" data-asig="${p.asig}">Empezar simulacro</button>` : e && e.tipo === 'desarrollo' ? `<p>${U.esc(SimDes.describe(p))} · ${e.minutos} minutos · ${U.esc(e.material)}.</p><p class="muted small">${U.esc(e.criterio)} La corrección es una autoevaluación con rúbrica pedagógica: no es una calificación oficial.</p>
+   ${e && e.tipo === 'test' ? `<p>${e.mixto ? `Examen mixto de ${e.minutos} minutos. <b>Parte 1:</b> test de ${e.preguntas} preguntas de ${e.opciones} opciones; los fallos no restan y la nota sigue el baremo oficial no lineal (13 aciertos = 5). <b>Parte 2:</b> se ofrecen dos temas de desarrollo y contestas uno. La nota es la media de las dos partes; un cero en cualquiera es NO APTO` : `${e.preguntas} preguntas de ${e.opciones} opciones · ${e.minutos} minutos · acierto +${e.acierto}, fallo ${e.fallo}, en blanco ${e.blanco}`} · ${U.esc(e.material)}.</p><p class="muted small">${U.esc(e.estado)}. ${origenTest(p)} La nota es orientativa, no una calificación oficial.</p>
+   <button class="btn primary" data-act="simGo" data-asig="${p.asig}">Empezar simulacro</button>${realesHtml(p)}` : e && e.tipo === 'desarrollo' ? `<p>${U.esc(SimDes.describe(p))} · ${e.minutos} minutos · ${U.esc(e.material)}.</p><p class="muted small">${U.esc(e.criterio)} La corrección es una autoevaluación con rúbrica pedagógica: no es una calificación oficial.</p>
    <button class="btn primary" data-act="simDesGo" data-asig="${p.asig}">Empezar simulacro</button>` : '<p class="muted">Formato pendiente de verificar.</p>'}</section>`; }).join('')}`;
 }
+function origenTest(p) {
+  const all = p.temas.flatMap(t => t.test), nr = all.filter(q => q.real).length;
+  return nr === 0 ? 'Las preguntas son nuevas, elaboradas sobre el manual por Claude, no de exámenes reales.' : nr === all.length ? 'Las preguntas son reales de exámenes anteriores.' : `El banco mezcla ${nr} preguntas reales de exámenes anteriores con ${all.length - nr} elaboradas por Claude sobre el manual.`;
+}
+// Exámenes reales completos: solo los que conservan casi todas sus preguntas en el banco.
+function realesDe(p) {
+  const byId = new Map(S.cat[p.asig].filter(u => u.kind === 'test' && u.q.id).map(u => [u.q.id, u]));
+  return Object.entries(p.examenesReales || {}).map(([conv, ids]) => ({ conv, qs: ids.map(i => byId.get(i)).filter(Boolean) })).filter(x => x.qs.length >= Math.min(15, p.examen.preguntas))
+    .sort((a, b) => { const k = c => +(c.match(/\d{4}/) || [0])[0] * 10 + (/^sep/i.test(c) ? 5 : 0); return k(b.conv) - k(a.conv); });
+}
+function realesHtml(p) {
+  const ex = realesDe(p); if (!ex.length) return '';
+  return `<details class="reales"><summary>Repetir un examen real (${ex.length})</summary><p class="muted small">Las preguntas salen en el orden del examen, con el mismo tiempo y baremo.</p><div class="row wrap">${ex.map(x => `<button class="btn" data-act="simGo" data-asig="${p.asig}" data-conv="${U.esc(x.conv)}">${U.esc(x.conv)} · ${x.qs.length}</button>`).join('')}</div></details>`;
+}
 Acts.simGo = b => {
-  const p = S.packs[b.dataset.asig]; const e = p.examen;
-  // Reparto proporcional entre los temas: al menos una por tema mientras alcance.
-  const byT = p.temas.map(t => U.shuffle(S.cat[p.asig].filter(u => u.kind === 'test' && u.tema === t.n)));
-  const qs = []; let r = 0; while (qs.length < e.preguntas && byT.some(x => x.length)) { const l = byT[r % byT.length]; if (l.length) qs.push(l.pop()); r++; }
-  const sim = { asig: p.asig, qs: U.shuffle(qs), resp: Array(qs.length).fill(null), i: 0, end: Date.now() + e.minutos * 60e3, t0: Date.now(), e };
+  const p = S.packs[b.dataset.asig]; const e = p.examen; const conv = b.dataset.conv;
+  let qs;
+  if (conv) qs = (realesDe(p).find(x => x.conv === conv) || { qs: [] }).qs;
+  else {
+    // Reparto proporcional entre los temas: al menos una por tema mientras alcance.
+    const byT = p.temas.map(t => U.shuffle(S.cat[p.asig].filter(u => u.kind === 'test' && u.tema === t.n)));
+    qs = []; let r = 0; while (qs.length < e.preguntas && byT.some(x => x.length)) { const l = byT[r % byT.length]; if (l.length) qs.push(l.pop()); r++; }
+    qs = U.shuffle(qs);
+  }
+  if (!qs.length) return;
+  const sim = { asig: p.asig, conv, qs, resp: Array(qs.length).fill(null), i: 0, end: Date.now() + e.minutos * 60e3, t0: Date.now(), e };
   S.mixto = e.mixto ? { end: sim.end, t0: sim.t0 } : null;
   S.sim = sim; Timer.begin(p.asig, 'simulacro'); simShow();
   clearInterval(S.simTick); S.simTick = setInterval(() => { const el = $('#simclock'); if (!S.sim || !el) { clearInterval(S.simTick); return; } const ms = S.sim.end - Date.now(); if (ms <= 0) { clearInterval(S.simTick); simFinish(); return; } el.textContent = `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`; el.classList.toggle('late', ms < 5 * 60e3); }, 500);
 };
 function simShow() {
   const s = S.sim; const u = s.qs[s.i];
-  view().innerHTML = `<div class="sesshead sticky"><span>Simulacro · ${U.esc(asigName(s.asig))}</span><b id="simclock">${s.e.minutos}:00</b></div>
+  view().innerHTML = `<div class="sesshead sticky"><span>${s.conv ? 'Examen real · ' + U.esc(s.conv) : 'Simulacro · ' + U.esc(asigName(s.asig))}</span><b id="simclock">${s.e.minutos}:00</b></div>
    <div class="grid-n">${s.qs.map((_, i) => `<button class="n ${i === s.i ? 'cur' : ''} ${s.resp[i] !== null ? 'done' : ''}" data-act="simGoto" data-i="${i}">${i + 1}</button>`).join('')}</div>
    <section class="card flash"><p class="src">Pregunta ${s.i + 1} de ${s.qs.length}</p><div class="prompt">${U.md(u.q.q)}</div>
    <div class="opts">${u.q.o.map((o, i) => `<button class="opt ${s.resp[s.i] === i ? 'sel' : ''}" data-act="simPick" data-i="${i}">${String.fromCharCode(97 + i)}) ${U.md(o)}</button>`).join('')}</div>
@@ -231,15 +251,15 @@ Acts.simEnd = async () => { const blank = S.sim.resp.filter(x => x === null).len
 async function simFinish() {
   const s = S.sim; if (!s) return; S.sim = null; clearInterval(S.simTick); Timer.stop();
   let a = 0, f = 0, bl = 0; const det = s.qs.map((u, i) => { const r = s.resp[i]; if (r === null) bl++; else if (r === u.q.c) a++; else f++; return { id: u.id, tema: u.tema, r, c: u.q.c }; });
-  const nota = s.e.baremo ? s.e.baremo[Math.min(a, s.e.baremo.length - 1)] : Math.max(0, a * s.e.acierto + f * s.e.fallo);
-  const rec = { id: 'sim' + Date.now(), asig: s.asig, fecha: new Date().toISOString(), n: s.qs.length, aciertos: a, fallos: f, blancos: bl, nota, dur: Date.now() - s.t0, detalle: det };
+  const nota = s.e.baremo ? s.e.baremo[Math.min(a, s.e.baremo.length - 1)] : Math.min(10, Math.max(0, (a * s.e.acierto + f * s.e.fallo) * (s.qs.length > s.e.preguntas ? s.e.preguntas / s.qs.length : 1)));
+  const rec = { id: 'sim' + Date.now(), asig: s.asig, conv: s.conv || '', fecha: new Date().toISOString(), n: s.qs.length, aciertos: a, fallos: f, blancos: bl, nota, dur: Date.now() - s.t0, detalle: det };
   await DB.put('sims', rec);
   for (const d of det) { await log({ t: 'test', asig: s.asig, tema: d.tema, ok: d.r === d.c, sim: true }); if (d.r !== d.c) { const it = S.items.get(d.id) || SRS.fresh(d.id, s.asig, 'test', d.tema); SRS.grade(it, 0, d.r === null ? 'incompleta' : 'conceptual'); await saveItem(it); } }
   const porTema = {}; det.filter(d => d.r !== d.c).forEach(d => porTema[d.tema] = (porTema[d.tema] || 0) + 1);
   const ciegas = f * s.e.fallo; // lo que han restado los fallos
   if (s.e.mixto && S.mixto) S.mixto.test = { nota, rec };
   view().innerHTML = `<section class="card"><h1>${s.e.mixto ? 'Parte 1 (test)' : 'Nota orientativa'}: ${nota.toFixed(2)}</h1><p>${a} bien · ${f} mal · ${bl} en blanco · ${Math.round(rec.dur / 60000)} min</p>
-   <p class="muted small">${s.e.baremo ? `Baremo oficial no lineal: ${a} aciertos = ${nota.toFixed(1)}. Los fallos no restan, así que no dejes ninguna en blanco.` : `Calculada con el baremo de la guía (+${s.e.acierto} / ${s.e.fallo} / 0). Los fallos te han restado ${Math.abs(ciegas).toFixed(2)} puntos.`} No es una calificación oficial.</p>
+   <p class="muted small">${s.e.baremo ? `Baremo oficial no lineal: ${a} aciertos = ${nota.toFixed(1)}. Los fallos no restan, así que no dejes ninguna en blanco.` : `Calculada con el baremo de la guía (+${s.e.acierto} / ${s.e.fallo} / 0)${s.qs.length > s.e.preguntas ? ` y reescalada a ${s.e.preguntas} preguntas, porque esta convocatoria tiene ${s.qs.length} en el banco` : ''}. Los fallos te han restado ${Math.abs(ciegas).toFixed(2)} puntos.`} No es una calificación oficial.</p>
    ${s.e.mixto ? `<button class="btn primary big" data-act="simDesGo" data-asig="${s.asig}">Parte 2: pregunta de desarrollo (quedan ${Math.max(0, Math.round((S.mixto.end - Date.now()) / 60000))} min)</button>` : ''}
    ${Object.keys(porTema).length ? `<h2>Fallos por tema</h2><ul class="plain">${Object.entries(porTema).sort((x, y) => y[1] - x[1]).map(([t, n]) => `<li><a href="#tema/${s.asig}/${t}">Tema ${t}. ${U.esc(S.packs[s.asig].temas.find(x => x.n === +t).titulo)}</a>: ${n}</li>`).join('')}</ul>` : ''}</section>
    <h2>Corrección razonada</h2>${s.qs.map((u, i) => { const r = s.resp[i]; return `<section class="card"><p class="src">${i + 1} · tema ${u.tema} · ${r === null ? 'en blanco' : r === u.q.c ? 'bien' : 'mal'}</p><p>${U.md(u.q.q)}</p><ul class="plain">${u.q.o.map((o, j) => `<li class="${j === u.q.c ? 'good' : j === r ? 'bad' : ''}">${String.fromCharCode(97 + j)}) ${U.md(o)}</li>`).join('')}</ul><p class="muted">${U.md(u.q.exp)}</p></section>`; }).join('')}
