@@ -314,6 +314,12 @@ async function installPack(p, version) {
   if (p.formato !== 'derecho-uned-paquete' || !p.asig || !Array.isArray(p.temas)) throw new Error('Este archivo no es un paquete de asignatura.');
   p.importado = new Date().toISOString(); if (version) p.versionPaquete = version;
   if (p.perfil && !(await DB.get('settings', 'cfg'))) { S.cfg = Object.assign({}, Cal.DEFAULTS, p.perfil); await DB.setSetting('cfg', S.cfg); }
+  else if (p.perfil && p.perfil.examenes && S.cfg && S.cfg.examenesProvisional) {
+    /* Fechas provisionales sin tocar a mano → se sustituyen por las del calendario oficial que trae el paquete. */
+    const VIEJAS = ['civil|2027-01-25|11:30', 'historia|2027-01-25|16:00', 'fundamentos|2027-01-26|18:30', 'td|2027-01-27|11:30', 'tec|2027-01-28|18:30', 'procesal|2027-01-29|16:00'];
+    const mias = (S.cfg.examenes || []).map(e => `${e.asig}|${e.d}|${e.h}`);
+    if (mias.length && mias.every(x => VIEJAS.includes(x))) { S.cfg.examenes = p.perfil.examenes; S.cfg.examenesProvisional = !!p.perfil.examenesProvisional; await DB.setSetting('cfg', S.cfg); }
+  }
   delete p.perfil;
   await DB.put('packs', p); S.packs[p.asig] = p; buildCatalog(p);
 }
@@ -428,7 +434,7 @@ async function vVideoteca(asig, tema) {
     : `<div class="card"><p>Todavía no hay grabaciones registradas${tema ? ' para este tema' : ''}.</p><p class="muted">La búsqueda en INTECCA es la etapa 7. Te pediré permiso antes de entrar con tu sesión en Chrome; no se guardarán contraseñas ni cookies, y solo se registrarán enlaces, sin descargar vídeos.</p></div>`}`;
 }
 
-const APPVER = '0.3.8';
+const APPVER = '0.3.9';
 /* Botón propio de instalación (Chrome para Android lo permite). */
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; const b = document.getElementById('instalar'); if (b) b.hidden = false; });
 window.addEventListener('appinstalled', () => { S.installEvt = null; toast('App instalada: ya está en tu pantalla de inicio'); const b = document.getElementById('instalar'); if (b) b.hidden = true; });
